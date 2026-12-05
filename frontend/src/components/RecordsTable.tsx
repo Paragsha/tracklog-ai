@@ -1,17 +1,25 @@
 import React from "react";
 import { Download, Table2 } from "lucide-react";
 import { api } from "../api";
-import type { ConfirmedRecord } from "../types";
+import type { ConfirmedRecord, DomainSchema } from "../types";
 
 interface RecordsTableProps {
   records: ConfirmedRecord[];
   schemaId: string;
+  schema: DomainSchema | null;
 }
 
 export const RecordsTable: React.FC<RecordsTableProps> = ({
   records,
   schemaId,
+  schema,
 }) => {
+  const columns = schema
+    ? Object.entries(schema.properties)
+        .filter(([k]) => k !== "recommended_check" && k !== "recommended_action" && k !== "media_context_notes")
+        .slice(0, 7)
+    : [];
+
   return (
     <section className="card">
       <div className="card-header">
@@ -22,14 +30,14 @@ export const RecordsTable: React.FC<RecordsTableProps> = ({
           <a
             className="btn-link"
             href={api.exportUrl("csv", schemaId)}
-            download="tracklog_records.csv"
+            download={`${schemaId}_records.csv`}
           >
             <Download size={14} /> Export CSV
           </a>
           <a
             className="btn-link"
             href={api.exportUrl("json", schemaId)}
-            download="tracklog_records.json"
+            download={`${schemaId}_records.json`}
           >
             <Download size={14} /> Export JSON
           </a>
@@ -38,7 +46,8 @@ export const RecordsTable: React.FC<RecordsTableProps> = ({
 
       {records.length === 0 ? (
         <p className="muted">
-          No confirmed records yet. Confirm a draft above to save and export.
+          No confirmed records yet for <code>{schemaId}</code>. Confirm a draft
+          above to save and export.
         </p>
       ) : (
         <div className="table-wrap">
@@ -46,13 +55,9 @@ export const RecordsTable: React.FC<RecordsTableProps> = ({
             <thead>
               <tr>
                 <th>Record ID</th>
-                <th>Unit</th>
-                <th>Speed</th>
-                <th>Surface</th>
-                <th>Symptom</th>
-                <th>Zone</th>
-                <th>Sev</th>
-                <th>Summary</th>
+                {columns.map(([key, prop]) => (
+                  <th key={key}>{prop.title || key}</th>
+                ))}
                 <th>Mode</th>
               </tr>
             </thead>
@@ -62,13 +67,18 @@ export const RecordsTable: React.FC<RecordsTableProps> = ({
                   <td>
                     <code>{rec.record_id}</code>
                   </td>
-                  <td>{String(rec.data.vehicle_id ?? "-")}</td>
-                  <td>{String(rec.data.speed_kmph ?? "-")} km/h</td>
-                  <td>{String(rec.data.route_surface ?? "-").replace(/_/g, " ")}</td>
-                  <td>{String(rec.data.symptom_category ?? "-").replace(/_/g, " ")}</td>
-                  <td>{String(rec.data.cabin_zone ?? "-").replace(/_/g, " ")}</td>
-                  <td>{String(rec.data.severity ?? "-")}/5</td>
-                  <td>{String(rec.data.observation_summary ?? "")}</td>
+                  {columns.map(([key]) => {
+                    const raw = rec.data[key];
+                    const display =
+                      typeof raw === "boolean"
+                        ? raw
+                          ? "Yes"
+                          : "No"
+                        : typeof raw === "string"
+                        ? raw.replace(/_/g, " ")
+                        : String(raw ?? "-");
+                    return <td key={key}>{display}</td>;
+                  })}
                   <td>{rec.mode}</td>
                 </tr>
               ))}

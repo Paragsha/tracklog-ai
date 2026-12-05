@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "schema_id": "facility_maintenance",
+  "title": "Facility & Field Maintenance Audit",
+  "version": "1.0.0",
+  "description": "Plug-and-play schema for logging HVAC, electrical, plumbing, and structural maintenance issues during site walkthroughs.",
+  "type": "object",
+  "required": [
+    "asset_id",
+    "facility_zone",
+    "issue_category",
+    "priority",
+    "safety_hazard",
+    "observation_summary"
+  ],
+  "properties": {
+    "asset_id": {
+      "type": "string",
+      "title": "Asset / Equipment ID",
+      "description": "Equipment tag or unit code (e.g., AHU-03, GEN-02, PUMP-11).",
+      "minLength": 2
+    },
+    "facility_zone": {
+      "type": "string",
+      "title": "Facility Zone",
+      "description": "Building floor or area where the issue was observed.",
+      "enum": [
+        "rooftop_hvac",
+        "electrical_room",
+        "basement_utilities",
+        "production_floor",
+        "warehouse_bay",
+        "office_wing",
+        "loading_dock",
+        "other"
+      ]
+    },
+    "issue_category": {
+      "type": "string",
+      "title": "Issue Category",
+      "description": "Primary maintenance fault type.",
+      "enum": [
+        "water_leak",
+        "abnormal_vibration",
+        "overheating",
+        "electrical_fault",
+        "air_pressure_drop",
+        "lighting_failure",
+        "structural_damage",
+        "other"
+      ]
+    },
+    "priority": {
+      "type": "string",
+      "title": "Priority",
+      "description": "Dispatch urgency level.",
+      "enum": ["low", "medium", "high", "critical"]
+    },
+    "safety_hazard": {
+      "type": "boolean",
+      "title": "Immediate Safety Hazard",
+      "description": "True if the issue poses an immediate electrical, slip, fire, or structural risk."
+    },
+    "observation_summary": {
+      "type": "string",
+      "title": "Observation Summary",
+      "description": "Concise normalized maintenance log entry.",
+      "minLength": 5
+    },
+    "recommended_action": {
+      "type": "string",
+      "title": "Recommended Action",
+      "description": "Suggested repair or isolation step for the maintenance crew."
+    },
+    "media_context_notes": {
+      "type": "string",
+      "title": "Media Context Notes",
+      "description": "Optional visual/audio context extracted from attached clip."
+    }
+  },
+  "additionalProperties": false
+}

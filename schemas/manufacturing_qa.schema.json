@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "schema_id": "manufacturing_qa",
+  "title": "Manufacturing Quality Inspection",
+  "version": "1.0.0",
+  "description": "Plug-and-play schema for floor-line QA defect logging, batch holds, and root-cause triage from short voice observations.",
+  "type": "object",
+  "required": [
+    "batch_or_line_id",
+    "station_name",
+    "defect_category",
+    "severity",
+    "disposition",
+    "observation_summary"
+  ],
+  "properties": {
+    "batch_or_line_id": {
+      "type": "string",
+      "title": "Batch / Line ID",
+      "description": "Production line or lot identifier (e.g., LINE-02, LOT-408).",
+      "minLength": 2
+    },
+    "station_name": {
+      "type": "string",
+      "title": "Assembly / QA Station",
+      "description": "Station where the defect was caught.",
+      "enum": [
+        "incoming_qc",
+        "stamping_press",
+        "weld_cell",
+        "paint_booth",
+        "trim_assembly",
+        "final_eol_test",
+        "packaging",
+        "other"
+      ]
+    },
+    "defect_category": {
+      "type": "string",
+      "title": "Defect Category",
+      "description": "Primary quality non-conformance category.",
+      "enum": [
+        "surface_scratch",
+        "dimensional_out_of_spec",
+        "misalignment",
+        "missing_fastener",
+        "paint_run_or_bubble",
+        "weld_spatter",
+        "functional_fail",
+        "other"
+      ]
+    },
+    "severity": {
+      "type": "integer",
+      "title": "Severity (1-5)",
+      "description": "1 = cosmetic minor, 3 = rework required, 5 = line-stop / containment required.",
+      "minimum": 1,
+      "maximum": 5
+    },
+    "affected_qty": {
+      "type": "integer",
+      "title": "Affected Quantity",
+      "description": "Number of units observed with this defect.",
+      "minimum": 1,
+      "maximum": 10000
+    },
+    "disposition": {
+      "type": "string",
+      "title": "Disposition",
+      "description": "Immediate containment or routing decision.",
+      "enum": ["rework", "quarantine_hold", "scrap", "use_as_is", "line_stop"]
+    },
+    "observation_summary": {
+      "type": "string",
+      "title": "Observation Summary",
+      "description": "Concise normalized QA defect summary.",
+      "minLength": 5
+    },
+    "recommended_action": {
+      "type": "string",
+      "title": "Recommended Corrective Action",
+      "description": "Immediate containment or calibration step."
+    },
+    "media_context_notes": {
+      "type": "string",
+      "title": "Media Context Notes",
+      "description": "Optional visual/audio context extracted from attached clip."
+    }
+  },
+  "additionalProperties": false
+}

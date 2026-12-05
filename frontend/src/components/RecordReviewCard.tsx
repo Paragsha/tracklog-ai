@@ -132,6 +132,15 @@ export const RecordReviewCard: React.FC<RecordReviewCardProps> = ({
                     </option>
                   ))}
                 </select>
+              ) : prop.type === "boolean" ? (
+                <select
+                  id={`field-${key}`}
+                  value={val ? "true" : "false"}
+                  onChange={(e) => updateField(key, e.target.value === "true")}
+                >
+                  <option value="true">Yes (True)</option>
+                  <option value="false">No (False)</option>
+                </select>
               ) : prop.type === "integer" || prop.type === "number" ? (
                 <input
                   id={`field-${key}`}

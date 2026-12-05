@@ -12,7 +12,7 @@ import json
 import re
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 from app.config import settings
 from app.models import ConfirmedRecord, utc_now_iso
@@ -211,15 +211,249 @@ def _dry_run_extract_vehicle_road_test(
     return record, confidence
 
 
+def _dry_run_extract_facility_maintenance(
+    transcript: str,
+    reference_context: Optional[str] = None,
+) -> tuple[dict[str, Any], dict[str, float]]:
+    """Deterministic dry-run parser for `facility_maintenance` schema."""
+    combined = f"{reference_context or ''} {transcript}".strip()
+    lower = combined.lower()
+
+    asset_match = re.search(
+        r"\b((?:ahu|hvac|gen|pump|chiller|panel|db|motor|lift)[-\s]?\d+[a-z]?)\b",
+        combined,
+        flags=re.IGNORECASE,
+    )
+    asset_id = re.sub(r"\s+", "-", asset_match.group(1).upper()) if asset_match else "ASSET-01"
+
+    zone_rules = [
+        ("rooftop_hvac", ["rooftop", "terrace", "ahu", "chiller"]),
+        ("electrical_room", ["electrical room", "panel room", "switchgear", "transformer"]),
+        ("basement_utilities", ["basement", "pump room", "sump", "utility"]),
+        ("production_floor", ["production", "shop floor", "assembly floor"]),
+        ("warehouse_bay", ["warehouse", "bay", "storage", "rack"]),
+        ("loading_dock", ["loading dock", "dispatch", "dock"]),
+        ("office_wing", ["office", "conference", "lobby"]),
+    ]
+    facility_zone = "production_floor"
+    zone_conf = 0.62
+    for enum_val, kws in zone_rules:
+        if any(k in lower for k in kws):
+            facility_zone = enum_val
+            zone_conf = 0.93
+            break
+
+    issue_rules = [
+        ("water_leak", ["leak", "water", "paani", "dripping", "seepage"]),
+        ("abnormal_vibration", ["vibrat", "shaking", "rattle", "bearing"]),
+        ("overheating", ["overheat", "hot", "garam", "thermal", "smoke"]),
+        ("electrical_fault", ["spark", "trip", "breaker", "short", "voltage", "electrical"]),
+        ("air_pressure_drop", ["pressure drop", "compressor", "pneumatic", "air leak"]),
+        ("lighting_failure", ["light", "flicker", "lamp", "dark"]),
+        ("structural_damage", ["crack", "broken", "railing", "ceiling", "floor tile"]),
+    ]
+    issue_category = "other"
+    issue_conf = 0.60
+    for enum_val, kws in issue_rules:
+        if any(k in lower for k in kws):
+            issue_category = enum_val
+            issue_conf = 0.94
+            break
+
+    if any(k in lower for k in ["critical", "urgent", "immediate", "emergency", "turant", "danger"]):
+        priority = "critical"
+        prio_conf = 0.92
+    elif any(k in lower for k in ["high", "severe", "major", "fast"]):
+        priority = "high"
+        prio_conf = 0.88
+    elif any(k in lower for k in ["low", "minor", "routine"]):
+        priority = "low"
+        prio_conf = 0.85
+    else:
+        priority = "medium"
+        prio_conf = 0.72
+
+    safety_hazard = any(
+        k in lower
+        for k in ["hazard", "unsafe", "slip", "spark", "fire", "shock", "emergency", "danger", "safety"]
+    )
+    summary = (
+        f"{issue_category.replace('_', ' ').title()} reported on {asset_id} in "
+        f"{facility_zone.replace('_', ' ')} (priority: {priority}, "
+        f"safety hazard: {'yes' if safety_hazard else 'no'})."
+    )
+    recommended_action = (
+        f"Isolate {asset_id} and dispatch maintenance technician to {facility_zone.replace('_', ' ')}."
+        if safety_hazard
+        else f"Schedule inspection of {asset_id} in {facility_zone.replace('_', ' ')}."
+    )
+
+    record = {
+        "asset_id": asset_id,
+        "facility_zone": facility_zone,
+        "issue_category": issue_category,
+        "priority": priority,
+        "safety_hazard": safety_hazard,
+        "observation_summary": summary,
+        "recommended_action": recommended_action,
+    }
+    confidence = {
+        "asset_id": 0.95 if asset_match else 0.55,
+        "facility_zone": zone_conf,
+        "issue_category": issue_conf,
+        "priority": prio_conf,
+        "safety_hazard": 0.90 if safety_hazard else 0.80,
+        "observation_summary": 0.91,
+        "recommended_action": 0.84,
+    }
+    return record, confidence
+
+
+def _dry_run_extract_manufacturing_qa(
+    transcript: str,
+    reference_context: Optional[str] = None,
+) -> tuple[dict[str, Any], dict[str, float]]:
+    """Deterministic dry-run parser for `manufacturing_qa` schema."""
+    combined = f"{reference_context or ''} {transcript}".strip()
+    lower = combined.lower()
+
+    batch_match = re.search(
+        r"\b((?:line|lot|batch)[-\s]?[a-z0-9]+)\b",
+        combined,
+        flags=re.IGNORECASE,
+    )
+    batch_id = re.sub(r"\s+", "-", batch_match.group(1).upper()) if batch_match else "LINE-01"
+
+    station_rules = [
+        ("incoming_qc", ["incoming", "iqc", "receiving"]),
+        ("stamping_press", ["stamp", "press", "die"]),
+        ("weld_cell", ["weld", "spot weld", "robot cell"]),
+        ("paint_booth", ["paint", "primer", "booth", "clearcoat"]),
+        ("trim_assembly", ["trim", "assembly", "sub-assembly", "torque"]),
+        ("final_eol_test", ["eol", "end of line", "final test", "final qc"]),
+        ("packaging", ["pack", "carton", "dispatch"]),
+    ]
+    station_name = "trim_assembly"
+    station_conf = 0.60
+    for enum_val, kws in station_rules:
+        if any(k in lower for k in kws):
+            station_name = enum_val
+            station_conf = 0.93
+            break
+
+    defect_rules = [
+        ("surface_scratch", ["scratch", "scuff", "dent", "mark"]),
+        ("dimensional_out_of_spec", ["dimension", "tolerance", "gap", "out of spec", "oversize", "mm"]),
+        ("misalignment", ["misalign", "skew", "offset", "flushness"]),
+        ("missing_fastener", ["missing", "bolt", "screw", "clip", "fastener"]),
+        ("paint_run_or_bubble", ["paint run", "bubble", "orange peel", "peel", "sag"]),
+        ("weld_spatter", ["spatter", "porosity", "cold weld", "weld"]),
+        ("functional_fail", ["fail", "not working", "no power", "sensor error"]),
+    ]
+    defect_category = "other"
+    defect_conf = 0.58
+    for enum_val, kws in defect_rules:
+        if any(k in lower for k in kws):
+            defect_category = enum_val
+            defect_conf = 0.94
+            break
+
+    sev_match = re.search(r"(?:severity|sev|rating)\s*(?:is|of|:|=)?\s*([1-5])\b", lower)
+    severity = int(sev_match.group(1)) if sev_match else (4 if "stop" in lower or "hold" in lower else 3)
+
+    qty_match = re.search(r"\b(\d{1,4})\s*(?:units?|pcs|pieces|parts)\b", lower)
+    affected_qty = int(qty_match.group(1)) if qty_match else 1
+
+    disp_rules = [
+        ("line_stop", ["line stop", "stop line", "andon", "halt"]),
+        ("quarantine_hold", ["quarantine", "hold", "contain", "block"]),
+        ("scrap", ["scrap", "reject", "discard"]),
+        ("use_as_is", ["use as is", "concession", "accept"]),
+        ("rework", ["rework", "touch up", "fix", "refit"]),
+    ]
+    disposition = "quarantine_hold" if severity >= 4 else "rework"
+    disp_conf = 0.72
+    for enum_val, kws in disp_rules:
+        if any(k in lower for k in kws):
+            disposition = enum_val
+            disp_conf = 0.93
+            break
+
+    summary = (
+        f"Detected {defect_category.replace('_', ' ')} on {batch_id} at "
+        f"{station_name.replace('_', ' ')} ({affected_qty} unit(s), severity {severity}/5, "
+        f"disposition: {disposition.replace('_', ' ')})."
+    )
+    recommended_action = f"Audit jig/tooling at {station_name.replace('_', ' ')} and verify next 5 units on {batch_id}."
+
+    record = {
+        "batch_or_line_id": batch_id,
+        "station_name": station_name,
+        "defect_category": defect_category,
+        "severity": severity,
+        "affected_qty": affected_qty,
+        "disposition": disposition,
+        "observation_summary": summary,
+        "recommended_action": recommended_action,
+    }
+    confidence = {
+        "batch_or_line_id": 0.95 if batch_match else 0.55,
+        "station_name": station_conf,
+        "defect_category": defect_conf,
+        "severity": 0.95 if sev_match else 0.74,
+        "affected_qty": 0.94 if qty_match else 0.60,
+        "disposition": disp_conf,
+        "observation_summary": 0.91,
+        "recommended_action": 0.85,
+    }
+    return record, confidence
+
+
+def _dry_run_extract_generic(
+    transcript: str,
+    schema: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, float]]:
+    """Fallback dry-run extractor for any custom user-supplied schema.json."""
+    record: dict[str, Any] = {}
+    confidence: dict[str, float] = {}
+    for key, prop in schema.get("properties", {}).items():
+        if key not in schema.get("required", []) and "default" not in prop:
+            continue
+        if "default" in prop:
+            record[key] = prop["default"]
+            confidence[key] = 0.70
+        elif "enum" in prop and prop["enum"]:
+            record[key] = prop["enum"][0]
+            confidence[key] = 0.65
+        elif prop.get("type") == "boolean":
+            record[key] = False
+            confidence[key] = 0.65
+        elif prop.get("type") in {"integer", "number"}:
+            record[key] = prop.get("minimum", 1)
+            confidence[key] = 0.65
+        else:
+            record[key] = transcript[:180]
+            confidence[key] = 0.75
+    return record, confidence
+
+
 def transcribe_and_extract_voice(
     transcript: str,
     schema: dict[str, Any],
-    reference_context: str | None = None,
+    reference_context: Optional[str] = None,
     dry_run: bool = True,
 ) -> dict[str, Any]:
     """Extract a schema-conformant draft record from 10-20s voice transcript (English/Hinglish)."""
     if dry_run:
-        record, confidence = _dry_run_extract_vehicle_road_test(transcript, reference_context)
+        schema_id = schema.get("schema_id", "vehicle_road_test")
+        if schema_id == "vehicle_road_test":
+            record, confidence = _dry_run_extract_vehicle_road_test(transcript, reference_context)
+        elif schema_id == "facility_maintenance":
+            record, confidence = _dry_run_extract_facility_maintenance(transcript, reference_context)
+        elif schema_id == "manufacturing_qa":
+            record, confidence = _dry_run_extract_manufacturing_qa(transcript, reference_context)
+        else:
+            record, confidence = _dry_run_extract_generic(transcript, schema)
         return {
             "mode": "dry-run",
             "draft_record": record,
@@ -378,16 +612,14 @@ def request_human_confirmation(
 ) -> dict[str, Any]:
     """Generate a concise spoken/visual confirmation prompt highlighting low-confidence or invalid fields."""
     low_conf = [k for k, v in field_confidence.items() if v < 0.75]
-    symptom = str(draft_record.get("symptom_category", "observation")).replace("_", " ")
-    zone = str(draft_record.get("cabin_zone", "unknown zone")).replace("_", " ")
-    speed = draft_record.get("speed_kmph", "?")
-    surface = str(draft_record.get("route_surface", "unknown surface")).replace("_", " ")
-    sev = draft_record.get("severity", "?")
-
-    base = (
-        f"Ready to log: {symptom} at {zone}, ~{speed} km/h on {surface} "
-        f"(severity {sev}/5, unit {draft_record.get('vehicle_id', 'unspecified')})."
-    )
+    if "observation_summary" in draft_record and draft_record["observation_summary"]:
+        base = f"Ready to log: {draft_record['observation_summary']}"
+    else:
+        highlights = ", ".join(
+            f"{k.replace('_', ' ')}={v}"
+            for k, v in list(draft_record.items())[:4]
+        )
+        base = f"Ready to log draft ({highlights})."
     if validation_issues:
         fields = ", ".join(i["field"] for i in validation_issues)
         prompt = f"{base} Please fix validation issues on: {fields} before confirming."

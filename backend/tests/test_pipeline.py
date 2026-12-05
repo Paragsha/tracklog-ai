@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import os
 from pathlib import Path
 
@@ -115,8 +116,6 @@ def test_confirm_rejects_invalid_schema_values() -> None:
 
 
 def test_ws_live_audio_stream_and_barge_in() -> None:
-    import base64
-
     fake_pcm = base64.b64encode(b"\x00\x01" * 1600).decode("ascii")
 
     with client.websocket_connect("/ws/live") as ws:
@@ -135,7 +134,6 @@ def test_ws_live_audio_stream_and_barge_in() -> None:
         started = ws.receive_json()
         assert started["type"] == "session_started"
 
-        # Stream 16 kHz PCM audio chunk
         ws.send_json(
             {
                 "type": "audio_chunk",
@@ -148,7 +146,6 @@ def test_ws_live_audio_stream_and_barge_in() -> None:
         assert ack["chunks"] == 1
         assert ack["bytes"] == 3200
 
-        # End turn -> expect input_transcript, draft, assistant_transcript
         ws.send_json(
             {
                 "type": "audio_end",
@@ -169,13 +166,11 @@ def test_ws_live_audio_stream_and_barge_in() -> None:
         reply = ws.receive_json()
         assert reply["type"] == "assistant_transcript"
 
-        # Trigger voice barge-in interrupt
         ws.send_json({"type": "barge_in", "reason": "user_vad"})
         interrupted = ws.receive_json()
         assert interrupted["type"] == "interrupted"
         assert interrupted["reason"] == "user_vad"
 
-        # Follow-up correction over live stream
         ws.send_json(
             {
                 "type": "audio_end",
@@ -189,3 +184,57 @@ def test_ws_live_audio_stream_and_barge_in() -> None:
         assert revised_msg["payload"]["draft_record"]["severity"] == 2
         _ = ws.receive_json()  # assistant_transcript
 
+
+def test_plug_and_play_facility_and_manufacturing_schemas() -> None:
+    schemas = client.get("/api/schemas").json()
+    ids = {s["schema_id"] for s in schemas}
+    assert {"vehicle_road_test", "facility_maintenance", "manufacturing_qa"}.issubset(ids)
+
+    # 1. Facility Maintenance Audit
+    fac = client.post(
+        "/api/sessions/extract",
+        json={
+            "schema_id": "facility_maintenance",
+            "transcript": "AHU-03 in rooftop HVAC has urgent water leak near electrical panel, immediate safety hazard!",
+        },
+    )
+    assert fac.status_code == 200
+    fac_draft = fac.json()
+    assert fac_draft["validation_issues"] == []
+    assert fac_draft["draft_record"]["asset_id"] == "AHU-03"
+    assert fac_draft["draft_record"]["issue_category"] == "water_leak"
+    assert fac_draft["draft_record"]["priority"] == "critical"
+    assert fac_draft["draft_record"]["safety_hazard"] is True
+
+    fac_conf = client.post(
+        f"/api/sessions/{fac_draft['session_id']}/confirm",
+        json={"record": fac_draft["draft_record"], "confirmed_by": "Site Lead"},
+    )
+    assert fac_conf.status_code == 200
+
+    # 2. Manufacturing QA Inspection
+    qa = client.post(
+        "/api/sessions/extract",
+        json={
+            "schema_id": "manufacturing_qa",
+            "transcript": "Line-02 paint booth pe 6 units mein paint run bubble mila hai, severity 4, quarantine hold karo.",
+        },
+    )
+    assert qa.status_code == 200
+    qa_draft = qa.json()
+    assert qa_draft["validation_issues"] == []
+    assert qa_draft["draft_record"]["batch_or_line_id"] == "LINE-02"
+    assert qa_draft["draft_record"]["station_name"] == "paint_booth"
+    assert qa_draft["draft_record"]["defect_category"] == "paint_run_or_bubble"
+    assert qa_draft["draft_record"]["affected_qty"] == 6
+    assert qa_draft["draft_record"]["disposition"] == "quarantine_hold"
+
+    qa_conf = client.post(
+        f"/api/sessions/{qa_draft['session_id']}/confirm",
+        json={"record": qa_draft["draft_record"], "confirmed_by": "QA Engineer"},
+    )
+    assert qa_conf.status_code == 200
+    qa_csv = client.get("/api/records/export?format=csv&schema_id=manufacturing_qa")
+    assert qa_csv.status_code == 200
+    assert "LINE-02" in qa_csv.text
+    assert "paint_run_or_bubble" in qa_csv.text

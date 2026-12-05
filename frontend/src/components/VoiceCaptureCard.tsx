@@ -1,7 +1,8 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Mic, MicOff, Paperclip, Sparkles, Upload } from "lucide-react";
 
 interface VoiceCaptureCardProps {
+  schemaId: string;
   loading: boolean;
   onExtract: (payload: {
     transcript: string;
@@ -12,26 +13,59 @@ interface VoiceCaptureCardProps {
   }) => Promise<void>;
 }
 
-const DEMO_PRESETS = [
-  {
-    label: "Hinglish Door Rattle (65 km/h)",
-    context: "TEST-UNIT-04, dry tarmac, 29C",
-    transcript:
-      "Test unit 04 pe 65 kmph pe rough asphalt aate hi front left door se khad-khad rattle aa raha hai, severity 4, har baar repeat ho raha hai.",
-  },
-  {
-    label: "Sunroof Squeak on Speed Breaker",
-    context: "PROTOTYPE-B, city loop",
-    transcript:
-      "Prototype B, 30 kmph over speed breaker, slight chu-chu squeak from sunroof headliner, severity 2, intermittent.",
-  },
-  {
-    label: "Highway Wind Noise (110 km/h)",
-    context: "TEST-UNIT-09, expressway run",
-    transcript:
-      "At 110 kmph on smooth highway, clear wind whistle near left A-pillar, severity 3, happens every time above 100.",
-  },
-];
+const PRESETS_BY_SCHEMA: Record<
+  string,
+  Array<{ label: string; context: string; transcript: string }>
+> = {
+  vehicle_road_test: [
+    {
+      label: "Hinglish Door Rattle (65 km/h)",
+      context: "TEST-UNIT-04, dry tarmac, 29C",
+      transcript:
+        "Test unit 04 pe 65 kmph pe rough asphalt aate hi front left door se khad-khad rattle aa raha hai, severity 4, har baar repeat ho raha hai.",
+    },
+    {
+      label: "Sunroof Squeak on Speed Breaker",
+      context: "PROTOTYPE-B, city loop",
+      transcript:
+        "Prototype B, 30 kmph over speed breaker, slight chu-chu squeak from sunroof headliner, severity 2, intermittent.",
+    },
+    {
+      label: "Highway Wind Noise (110 km/h)",
+      context: "TEST-UNIT-09, expressway run",
+      transcript:
+        "At 110 kmph on smooth highway, clear wind whistle near left A-pillar, severity 3, happens every time above 100.",
+    },
+  ],
+  facility_maintenance: [
+    {
+      label: "Rooftop AHU Water Leak (Hazard)",
+      context: "Building B walkthrough, Shift 1",
+      transcript:
+        "AHU-03 in rooftop HVAC has urgent water leak dripping near electrical panel, immediate safety hazard!",
+    },
+    {
+      label: "Basement Pump Vibration",
+      context: "Utility inspection",
+      transcript:
+        "PUMP-11 in basement utilities showing abnormal bearing vibration and overheating, high priority.",
+    },
+  ],
+  manufacturing_qa: [
+    {
+      label: "Paint Booth Bubble Hold (6 units)",
+      context: "Shift B QA Patrol",
+      transcript:
+        "Line-02 paint booth pe 6 units mein paint run bubble mila hai, severity 4, quarantine hold karo.",
+    },
+    {
+      label: "Weld Cell Spatter Rework",
+      context: "Body-in-white audit",
+      transcript:
+        "Lot-408 at weld cell has weld spatter on 3 parts, severity 3, send for rework.",
+    },
+  ],
+};
 
 interface SpeechRecognitionEventLike {
   results: {
@@ -54,13 +88,19 @@ interface SpeechRecognitionLike {
 }
 
 export const VoiceCaptureCard: React.FC<VoiceCaptureCardProps> = ({
+  schemaId,
   loading,
   onExtract,
 }) => {
-  const [transcript, setTranscript] = useState(DEMO_PRESETS[0].transcript);
-  const [referenceContext, setReferenceContext] = useState(
-    DEMO_PRESETS[0].context
-  );
+  const presets = PRESETS_BY_SCHEMA[schemaId] ?? PRESETS_BY_SCHEMA.vehicle_road_test;
+  const [transcript, setTranscript] = useState(presets[0].transcript);
+  const [referenceContext, setReferenceContext] = useState(presets[0].context);
+
+  useEffect(() => {
+    const next = PRESETS_BY_SCHEMA[schemaId] ?? PRESETS_BY_SCHEMA.vehicle_road_test;
+    setTranscript(next[0].transcript);
+    setReferenceContext(next[0].context);
+  }, [schemaId]);
   const [recording, setRecording] = useState(false);
   const [mediaFile, setMediaFile] = useState<{
     name: string;
@@ -158,7 +198,7 @@ export const VoiceCaptureCard: React.FC<VoiceCaptureCardProps> = ({
       <div className="field">
         <label>Quick Demo Presets (Indian English / Hinglish shorthand)</label>
         <div className="btn-row">
-          {DEMO_PRESETS.map((preset) => (
+          {presets.map((preset) => (
             <button
               key={preset.label}
               type="button"

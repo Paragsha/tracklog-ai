@@ -205,7 +205,11 @@ export default function App() {
       />
 
       <div className="grid-2">
-        <VoiceCaptureCard loading={busy} onExtract={handleExtract} />
+        <VoiceCaptureCard
+          schemaId={activeSchemaId}
+          loading={busy}
+          onExtract={handleExtract}
+        />
         <RecordReviewCard
           schema={schema}
           session={session}
@@ -217,7 +221,11 @@ export default function App() {
 
       <AgentTracePanel trace={session?.tool_trace ?? []} />
 
-      <RecordsTable records={records} schemaId={activeSchemaId} />
+      <RecordsTable
+        records={records}
+        schemaId={activeSchemaId}
+        schema={schema}
+      />
     </div>
   );
 }

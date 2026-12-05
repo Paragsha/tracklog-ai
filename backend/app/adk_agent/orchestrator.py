@@ -222,12 +222,15 @@ def run_barge_in_revision(session_id: str, req: ReviseSessionRequest) -> DraftSe
             if conf >= 0.80:
                 merged[field] = patched[field]
                 session.field_confidence[field] = conf
-        merged["observation_summary"] = (
-            f"Observed {str(merged.get('symptom_category', '')).replace('_', ' ')} near "
-            f"{str(merged.get('cabin_zone', '')).replace('_', ' ')} at ~{int(merged.get('speed_kmph', 0))} km/h "
-            f"on {str(merged.get('route_surface', '')).replace('_', ' ')} "
-            f"(severity {merged.get('severity', 3)}/5, {str(merged.get('reproducibility', 'intermittent')).replace('_', ' ')})."
-        )
+        if session.schema_id == "vehicle_road_test":
+            merged["observation_summary"] = (
+                f"Observed {str(merged.get('symptom_category', '')).replace('_', ' ')} near "
+                f"{str(merged.get('cabin_zone', '')).replace('_', ' ')} at ~{int(merged.get('speed_kmph', 0))} km/h "
+                f"on {str(merged.get('route_surface', '')).replace('_', ' ')} "
+                f"(severity {merged.get('severity', 3)}/5, {str(merged.get('reproducibility', 'intermittent')).replace('_', ' ')})."
+            )
+        elif "observation_summary" in patched:
+            merged["observation_summary"] = patched["observation_summary"]
     else:
         from google import genai
         from google.genai import types
