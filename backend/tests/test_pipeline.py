@@ -112,3 +112,80 @@ def test_confirm_rejects_invalid_schema_values() -> None:
         json={"record": bad_record},
     )
     assert conf.status_code == 422
+
+
+def test_ws_live_audio_stream_and_barge_in() -> None:
+    import base64
+
+    fake_pcm = base64.b64encode(b"\x00\x01" * 1600).decode("ascii")
+
+    with client.websocket_connect("/ws/live") as ws:
+        ready = ws.receive_json()
+        assert ready["type"] == "ready"
+        assert ready["mode"] == "dry-run"
+        assert ready["sample_rate"] == 16000
+
+        ws.send_json(
+            {
+                "type": "start",
+                "schema_id": "vehicle_road_test",
+                "reference_context": "TEST-UNIT-09, expressway",
+            }
+        )
+        started = ws.receive_json()
+        assert started["type"] == "session_started"
+
+        # Stream 16 kHz PCM audio chunk
+        ws.send_json(
+            {
+                "type": "audio_chunk",
+                "data": fake_pcm,
+                "mime_type": "audio/pcm;rate=16000",
+            }
+        )
+        ack = ws.receive_json()
+        assert ack["type"] == "audio_ack"
+        assert ack["chunks"] == 1
+        assert ack["bytes"] == 3200
+
+        # End turn -> expect input_transcript, draft, assistant_transcript
+        ws.send_json(
+            {
+                "type": "audio_end",
+                "fallback_transcript": "At 110 kmph on smooth highway, wind whistle near left A-pillar, severity 3",
+            }
+        )
+        tx = ws.receive_json()
+        assert tx["type"] == "input_transcript"
+        assert tx["is_final"] is True
+
+        draft_msg = ws.receive_json()
+        assert draft_msg["type"] == "draft"
+        draft = draft_msg["payload"]
+        assert draft["draft_record"]["speed_kmph"] == 110.0
+        assert draft["draft_record"]["symptom_category"] == "wind_noise"
+        assert draft["draft_record"]["cabin_zone"] == "a_pillar_left"
+
+        reply = ws.receive_json()
+        assert reply["type"] == "assistant_transcript"
+
+        # Trigger voice barge-in interrupt
+        ws.send_json({"type": "barge_in", "reason": "user_vad"})
+        interrupted = ws.receive_json()
+        assert interrupted["type"] == "interrupted"
+        assert interrupted["reason"] == "user_vad"
+
+        # Follow-up correction over live stream
+        ws.send_json(
+            {
+                "type": "audio_end",
+                "fallback_transcript": "Actually speed 80 kmph and severity 2",
+            }
+        )
+        _ = ws.receive_json()  # input_transcript
+        revised_msg = ws.receive_json()
+        assert revised_msg["type"] == "draft"
+        assert revised_msg["payload"]["draft_record"]["speed_kmph"] == 80.0
+        assert revised_msg["payload"]["draft_record"]["severity"] == 2
+        _ = ws.receive_json()  # assistant_transcript
+

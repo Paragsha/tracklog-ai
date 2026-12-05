@@ -7,10 +7,11 @@ import os
 from typing import Literal, Optional
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Query, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse
 
+from app.live_session import handle_live_websocket
 from app.adk_agent.orchestrator import (
     run_barge_in_revision,
     run_confirmation_commit,
@@ -140,36 +141,8 @@ def export_records(
 
 @app.websocket("/ws/live")
 async def live_voice_relay(websocket: WebSocket) -> None:
-    """WebSocket endpoint for real-time voice transcript & barge-in session updates.
-
-    In `--dry-run` mode, processes incoming JSON messages (`{"type": "extract", ...}` or
-    `{"type": "revise", ...}`) immediately through the ADK pipeline. Ready to be extended
-    with bidirectional PCM audio streaming to Gemini Live API (`settings.gemini_live_model`).
-    """
-    await websocket.accept()
-    await websocket.send_json(
-        {
-            "type": "ready",
-            "mode": "dry-run" if settings.effective_dry_run else "live",
-            "live_model": settings.gemini_live_model,
-        }
-    )
-    try:
-        while True:
-            msg = await websocket.receive_json()
-            msg_type = msg.get("type")
-            if msg_type == "extract":
-                req = ExtractSessionRequest(**msg["payload"])
-                session = run_extraction_pipeline(req)
-                await websocket.send_json({"type": "draft", "payload": session.model_dump()})
-            elif msg_type == "revise":
-                req = ReviseSessionRequest(**msg["payload"])
-                session = run_barge_in_revision(msg["session_id"], req)
-                await websocket.send_json({"type": "draft", "payload": session.model_dump()})
-            else:
-                await websocket.send_json({"type": "error", "message": f"Unknown message type: {msg_type}"})
-    except WebSocketDisconnect:
-        return
+    """Bidirectional PCM audio streaming + voice barge-in endpoint for Gemini Live API & --dry-run."""
+    await handle_live_websocket(websocket)
 
 
 def main() -> None:

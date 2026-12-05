@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { AudioWaveform, ShieldCheck } from "lucide-react";
 import { api } from "./api";
 import { AgentTracePanel } from "./components/AgentTracePanel";
+import { LiveVoicePanel } from "./components/LiveVoicePanel";
 import { RecordReviewCard } from "./components/RecordReviewCard";
 import { RecordsTable } from "./components/RecordsTable";
 import { VoiceCaptureCard } from "./components/VoiceCaptureCard";
@@ -194,6 +195,14 @@ export default function App() {
       </header>
 
       {error && <div className="error-banner">{error}</div>}
+
+      <LiveVoicePanel
+        schemaId={activeSchemaId}
+        onDraftReceived={(draft) => {
+          setSession(draft);
+          setError(null);
+        }}
+      />
 
       <div className="grid-2">
         <VoiceCaptureCard loading={busy} onExtract={handleExtract} />
