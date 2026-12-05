@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 320" width="960" height="320" role="img" aria-label="TrackLog AI Architecture">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1120"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#0ea5e9"/>
+      <stop offset="100%" stop-color="#6366f1"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+    </marker>
+  </defs>
+  <rect width="960" height="320" rx="16" fill="url(#bg)"/>
+  <text x="36" y="42" fill="#f8fafc" font-family="Inter, -apple-system, sans-serif" font-size="20" font-weight="700">TrackLog AI — Schema-Driven Voice-to-Record Agentic Pipeline</text>
+  <text x="36" y="64" fill="#94a3b8" font-family="Inter, -apple-system, sans-serif" font-size="13">10–20s Voice (EN / Hinglish) + Optional Clip → Gemini Live &amp; Flash + Google ADK (6 Tools) → Human Gate → JSON / CSV</text>
+
+  <!-- Step 1: PWA -->
+  <rect x="36" y="96" width="180" height="142" rx="12" fill="#1e293b" stroke="#38bdf8" stroke-width="1.5"/>
+  <text x="52" y="122" fill="#38bdf8" font-family="Inter, sans-serif" font-size="12" font-weight="700">1. REACT PWA</text>
+  <text x="52" y="146" fill="#f8fafc" font-family="Inter, sans-serif" font-size="13" font-weight="600">Voice &amp; Clip Capture</text>
+  <text x="52" y="168" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="11">• 16 kHz PCM16 mic</text>
+  <text x="52" y="186" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="11">• Local VAD barge-in</text>
+  <text x="52" y="204" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="11">• Short video/audio clip</text>
+  <text x="52" y="222" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="11">• Offline installable PWA</text>
+
+  <!-- Arrow 1 -->
+  <line x1="216" y1="167" x2="254" y2="167" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- Step 2: Gemini Live + ADK -->
+  <rect x="260" y="96" width="236" height="142" rx="12" fill="#1e293b" stroke="#6366f1" stroke-width="1.5"/>
+  <text x="276" y="122" fill="#818cf8" font-family="Inter, sans-serif" font-size="12" font-weight="700">2. FASTAPI + GOOGLE ADK</text>
+  <text x="276" y="146" fill="#f8fafc" font-family="Inter, sans-serif" font-size="13" font-weight="600">Gemini Live &amp; Flash (6 Tools)</text>
+  <text x="276" y="168" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="11">1. load_domain_schema (schema.json)</text>
+  <text x="276" y="185" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="11">2. transcribe_and_extract_voice</text>
+  <text x="276" y="202" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="11">3. analyze_media_context</text>
+  <text x="276" y="219" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="11">4. validate_structured_record (2020-12)</text>
+
+  <!-- Arrow 2 -->
+  <line x1="496" y1="167" x2="534" y2="167" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- Step 3: Human Gate -->
+  <rect x="540" y="96" width="188" height="142" rx="12" fill="#1e293b" stroke="#f59e0b" stroke-width="1.5"/>
+  <text x="556" y="122" fill="#fbbf24" font-family="Inter, sans-serif" font-size="12" font-weight="700">3. HUMAN GATE (TOOL 5)</text>
+  <text x="556" y="146" fill="#f8fafc" font-family="Inter, sans-serif" font-size="13" font-weight="600">Review &amp; Barge-In</text>
+  <text x="556" y="168" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="11">• Confidence pills</text>
+  <text x="556" y="186" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="11">• Voice/text correction</text>
+  <text x="556" y="204" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="11">• Inline schema form</text>
+  <text x="556" y="222" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="11">• Blocks invalid commits</text>
+
+  <!-- Arrow 3 -->
+  <line x1="728" y1="167" x2="766" y2="167" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- Step 4: Output -->
+  <rect x="772" y="96" width="152" height="142" rx="12" fill="#1e293b" stroke="#22c55e" stroke-width="1.5"/>
+  <text x="788" y="122" fill="#4ade80" font-family="Inter, sans-serif" font-size="12" font-weight="700">4. COMMIT (TOOL 6)</text>
+  <text x="788" y="146" fill="#f8fafc" font-family="Inter, sans-serif" font-size="13" font-weight="600">Validated Export</text>
+  <text x="788" y="168" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="11">• Local JSONL store</text>
+  <text x="788" y="186" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="11">• 1-click CSV export</text>
+  <text x="788" y="204" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="11">• 1-click JSON export</text>
+  <text x="788" y="222" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="11">• Full audit trace</text>
+
+  <!-- Footer: Plug-and-play schemas -->
+  <rect x="36" y="256" width="888" height="42" rx="8" fill="#0f172a" stroke="#334155"/>
+  <text x="54" y="282" fill="#94a3b8" font-family="Inter, sans-serif" font-size="12">Plug-and-Play Schemas:</text>
+  <text x="206" y="282" fill="#38bdf8" font-family="ui-monospace, monospace" font-size="12">vehicle_road_test.schema.json</text>
+  <text x="434" y="282" fill="#64748b" font-family="Inter, sans-serif" font-size="12">·</text>
+  <text x="450" y="282" fill="#38bdf8" font-family="ui-monospace, monospace" font-size="12">facility_maintenance.schema.json</text>
+  <text x="700" y="282" fill="#64748b" font-family="Inter, sans-serif" font-size="12">·</text>
+  <text x="716" y="282" fill="#38bdf8" font-family="ui-monospace, monospace" font-size="12">manufacturing_qa.schema.json</text>
+</svg>

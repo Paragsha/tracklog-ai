@@ -53,6 +53,44 @@ def build_google_adk_agent() -> Optional[Any]:
     )
 
 
+def build_adk_runner() -> Optional[Any]:
+    """Construct a Google ADK `InMemoryRunner` wired to the 6-tool TrackLog AI agent."""
+    agent = build_google_adk_agent()
+    if agent is None:
+        return None
+    try:
+        from google.adk.runners import InMemoryRunner  # type: ignore[import-not-found]
+    except ImportError:
+        return None
+    return InMemoryRunner(agent=agent, app_name="tracklog_ai")
+
+
+async def run_adk_runner_turn(prompt: str, user_id: str = "field_inspector") -> str:
+    """Execute a live turn through Google ADK's `InMemoryRunner`."""
+    from google.genai import types
+
+    runner = build_adk_runner()
+    if runner is None:
+        raise RuntimeError("google-adk is not installed.")
+    session = await runner.session_service.create_session(
+        app_name="tracklog_ai",
+        user_id=user_id,
+    )
+    final_parts: list[str] = []
+    async for event in runner.run_async(
+        user_id=user_id,
+        session_id=session.id,
+        new_message=types.Content(role="user", parts=[types.Part.from_text(text=prompt)]),
+    ):
+        content = getattr(event, "content", None)
+        if content and getattr(content, "parts", None):
+            for part in content.parts:
+                text = getattr(part, "text", None)
+                if text:
+                    final_parts.append(text)
+    return "\n".join(final_parts).strip()
+
+
 def _timed_step(
     tool_name: str,
     fn: Any,
