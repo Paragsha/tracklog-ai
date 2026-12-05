@@ -1,0 +1,445 @@
+"""Six strict-schema Google ADK tools for TrackLog AI.
+
+Each tool is a plain typed Python function with a clear docstring so it can be:
+1. Registered directly as a Google ADK `FunctionTool` in `Agent(tools=[...])`.
+2. Executed deterministically in `--dry-run` mode for offline demos and unit tests.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import re
+import uuid
+from pathlib import Path
+from typing import Any
+
+from app.config import settings
+from app.models import ConfirmedRecord, utc_now_iso
+from app.storage import store
+
+try:
+    import jsonschema
+except ImportError:  # pragma: no cover - fallback when jsonschema isn't installed
+    jsonschema = None
+
+
+# ---------------------------------------------------------------------------
+# Tool 1: load_domain_schema
+# ---------------------------------------------------------------------------
+def load_domain_schema(schema_id: str = "vehicle_road_test") -> dict[str, Any]:
+    """Load a plug-and-play JSON Schema definition from the `schemas/` directory."""
+    safe_id = re.sub(r"[^a-zA-Z0-9_-]", "", schema_id)
+    schema_path = settings.schemas_dir / f"{safe_id}.schema.json"
+    if not schema_path.exists():
+        raise FileNotFoundError(f"Schema '{schema_id}' not found at {schema_path}")
+    with schema_path.open("r", encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def list_available_schemas() -> list[dict[str, Any]]:
+    """Return metadata summaries for all `*.schema.json` files in `schemas/`."""
+    summaries: list[dict[str, Any]] = []
+    if not settings.schemas_dir.exists():
+        return summaries
+    for path in sorted(settings.schemas_dir.glob("*.schema.json")):
+        with path.open("r", encoding="utf-8") as fh:
+            schema = json.load(fh)
+        props = schema.get("properties", {})
+        summaries.append(
+            {
+                "schema_id": schema.get("schema_id", path.stem.replace(".schema", "")),
+                "title": schema.get("title", path.stem),
+                "version": schema.get("version", "1.0.0"),
+                "description": schema.get("description", ""),
+                "required_fields": schema.get("required", []),
+                "total_fields": len(props),
+            }
+        )
+    return summaries
+
+
+# ---------------------------------------------------------------------------
+# Tool 2: transcribe_and_extract_voice
+# ---------------------------------------------------------------------------
+def _dry_run_extract_vehicle_road_test(
+    transcript: str,
+    reference_context: str | None = None,
+) -> tuple[dict[str, Any], dict[str, float]]:
+    """Deterministic Indian-English / Hinglish shorthand parser for --dry-run mode."""
+    combined = f"{reference_context or ''} {transcript}".strip()
+    lower = combined.lower()
+
+    # 1. Vehicle / Test Unit ID
+    unit_match = re.search(
+        r"\b(test[-_\s]?unit[-_\s]?\d+|prototype[-_\s]?[a-z0-9]+|unit[-_\s]?\d+|car[-_\s]?\d+)\b",
+        combined,
+        flags=re.IGNORECASE,
+    )
+    vehicle_id = (
+        re.sub(r"\s+", "-", unit_match.group(1).upper())
+        if unit_match
+        else "TEST-UNIT-01"
+    )
+    vehicle_conf = 0.96 if unit_match else 0.55
+
+    # 2. Speed (km/h) — prioritize explicit speed units before generic Hindi/English prepositions
+    speed_match = re.search(r"(\d{1,3})\s*(?:kmph|km/h|kph|km\s*per\s*hour)\b", lower)
+    if not speed_match:
+        speed_match = re.search(r"\b(?:at|around|speed|near)\s*(\d{1,3})\b", lower)
+    if not speed_match:
+        speed_match = re.search(r"\b(\d{2,3})\s*(?:pe|par)\b", lower)
+    speed_kmph = float(speed_match.group(1)) if speed_match else 60.0
+    speed_conf = 0.95 if speed_match else 0.52
+
+    # 3. Road surface
+    surface_rules = [
+        ("cobblestone", ["cobble", "paver", "belgian"]),
+        ("speed_breaker", ["speed breaker", "bump", "breaker", "hump"]),
+        ("pothole_patch", ["pothole", "gaddha", "broken patch", "undulation", "bad road"]),
+        ("coarse_asphalt", ["coarse", "rough asphalt", "rough road", "kaccha"]),
+        ("highway_expansion_joint", ["expansion joint", "bridge joint", "flyover joint"]),
+        ("gravel", ["gravel", "loose stone", "mud"]),
+        ("smooth_asphalt", ["smooth", "highway", "expressway", "tarmac"]),
+    ]
+    route_surface = "coarse_asphalt"
+    surface_conf = 0.60
+    for enum_val, keywords in surface_rules:
+        if any(k in lower for k in keywords):
+            route_surface = enum_val
+            surface_conf = 0.92
+            break
+
+    # 4. Symptom category (supports Hinglish acoustic terms like khad-khad, kat-kat, chu-chu)
+    symptom_rules = [
+        ("rattle", ["rattle", "rattling", "khad", "kat-kat", "kat kat", "loose plastic", "tik-tik"]),
+        ("squeak", ["squeak", "chirp", "chu-chu", "creak"]),
+        ("buzz", ["buzz", "buzzing", "humming", "vibrate", "bzzz"]),
+        ("thump", ["thump", "clunk", "dhad", "knock", "thud"]),
+        ("wind_noise", ["wind", "whistle", "hawa", "air leak"]),
+        ("road_boom", ["boom", "booming", "cavity", "drone"]),
+        ("drivetrain_vibration", ["drivetrain", "gearbox", "clutch", "steering vibration", "judder"]),
+        ("brake_squeal", ["brake", "squeal", "braking"]),
+    ]
+    symptom_category = "rattle"
+    symptom_conf = 0.58
+    for enum_val, keywords in symptom_rules:
+        if any(k in lower for k in keywords):
+            symptom_category = enum_val
+            symptom_conf = 0.94
+            break
+
+    # 5. Cabin zone
+    zone_rules = [
+        ("front_left_door", ["front left door", "fl door", "left front door", "passenger door", "co-driver door"]),
+        ("front_right_door", ["front right door", "fr door", "driver door", "right front door"]),
+        ("rear_left_door", ["rear left door", "rl door", "back left door"]),
+        ("rear_right_door", ["rear right door", "rr door", "back right door"]),
+        ("a_pillar_left", ["left a-pillar", "left a pillar", "lh a-pillar", "a pillar left"]),
+        ("a_pillar_right", ["right a-pillar", "right a pillar", "rh a-pillar", "a pillar right"]),
+        ("b_pillar", ["b-pillar", "b pillar", "seatbelt pillar"]),
+        ("instrument_panel", ["dashboard", "dash", "instrument panel", "ip ", "glovebox", "glove box"]),
+        ("center_console", ["center console", "centre console", "armrest", "gear console"]),
+        ("headliner_sunroof", ["sunroof", "headliner", "roof"]),
+        ("tailgate_boot", ["tailgate", "boot", "dicky", "trunk", "hatch"]),
+        ("underbody_suspension", ["suspension", "underbody", "strut", "shock", "lower arm"]),
+        ("engine_bay", ["engine", "bonnet", "hood"]),
+    ]
+    cabin_zone = "instrument_panel"
+    zone_conf = 0.55
+    for enum_val, keywords in zone_rules:
+        if any(k in lower for k in keywords):
+            cabin_zone = enum_val
+            zone_conf = 0.93
+            break
+
+    # 6. Severity (1-5)
+    sev_match = re.search(r"(?:severity|sev|rating)\s*(?:is|of|:|=)?\s*([1-5])\b", lower)
+    if sev_match:
+        severity = int(sev_match.group(1))
+        sev_conf = 0.96
+    elif any(k in lower for k in ["severe", "loud", "bahut zyada", "critical", "unacceptable"]):
+        severity = 4
+        sev_conf = 0.82
+    elif any(k in lower for k in ["mild", "slight", "halka", "faint", "minor"]):
+        severity = 2
+        sev_conf = 0.82
+    else:
+        severity = 3
+        sev_conf = 0.72
+
+    # 7. Reproducibility
+    if any(k in lower for k in ["every time", "always", "har baar", "consistent", "repeatable"]):
+        reproducibility = "always"
+    elif any(k in lower for k in ["once", "ek baar", "single"]):
+        reproducibility = "single_occurrence"
+    else:
+        reproducibility = "intermittent"
+
+    # 8. Normalized engineering summary
+    summary = (
+        f"Observed {symptom_category.replace('_', ' ')} near {cabin_zone.replace('_', ' ')} "
+        f"at ~{int(speed_kmph)} km/h on {route_surface.replace('_', ' ')} "
+        f"(severity {severity}/5, {reproducibility.replace('_', ' ')})."
+    )
+
+    # 9. Recommended follow-up check
+    recommended_check = f"Inspect fasteners, trim clips, and weather-stripping around {cabin_zone.replace('_', ' ')}."
+
+    record: dict[str, Any] = {
+        "vehicle_id": vehicle_id,
+        "route_surface": route_surface,
+        "speed_kmph": speed_kmph,
+        "symptom_category": symptom_category,
+        "cabin_zone": cabin_zone,
+        "severity": severity,
+        "reproducibility": reproducibility,
+        "observation_summary": summary,
+        "recommended_check": recommended_check,
+    }
+    confidence = {
+        "vehicle_id": vehicle_conf,
+        "route_surface": surface_conf,
+        "speed_kmph": speed_conf,
+        "symptom_category": symptom_conf,
+        "cabin_zone": zone_conf,
+        "severity": sev_conf,
+        "reproducibility": 0.85,
+        "observation_summary": 0.91,
+        "recommended_check": 0.84,
+    }
+    return record, confidence
+
+
+def transcribe_and_extract_voice(
+    transcript: str,
+    schema: dict[str, Any],
+    reference_context: str | None = None,
+    dry_run: bool = True,
+) -> dict[str, Any]:
+    """Extract a schema-conformant draft record from 10-20s voice transcript (English/Hinglish)."""
+    if dry_run:
+        record, confidence = _dry_run_extract_vehicle_road_test(transcript, reference_context)
+        return {
+            "mode": "dry-run",
+            "draft_record": record,
+            "field_confidence": confidence,
+        }
+
+    # Live Gemini Flash structured extraction
+    from google import genai
+    from google.genai import types
+
+    client = genai.Client(api_key=settings.gemini_api_key)
+    prompt = (
+        "You are TrackLog AI. Convert the following field voice narration (which may contain "
+        "Indian English or Hinglish shorthand) and optional reference context into a strict JSON object "
+        "matching the target JSON Schema. Return ONLY a JSON object with two keys: "
+        "`draft_record` (matching the target schema properties) and `field_confidence` "
+        "(mapping each field name to a float between 0.0 and 1.0).\n\n"
+        f"TARGET SCHEMA:\n{json.dumps(schema, indent=2)}\n\n"
+        f"REFERENCE CONTEXT:\n{reference_context or 'None'}\n\n"
+        f"VOICE TRANSCRIPT:\n{transcript}"
+    )
+
+    response = client.models.generate_content(
+        model=settings.gemini_flash_model,
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json",
+            temperature=0.1,
+        ),
+    )
+    parsed = json.loads(response.text)
+    return {
+        "mode": "live",
+        "draft_record": parsed.get("draft_record", parsed),
+        "field_confidence": parsed.get("field_confidence", {}),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Tool 3: analyze_media_context
+# ---------------------------------------------------------------------------
+def analyze_media_context(
+    media_filename: str | None = None,
+    media_mime_type: str | None = None,
+    media_base64: str | None = None,
+    dry_run: bool = True,
+) -> dict[str, Any]:
+    """Extract optional visual/audio keyframe context from a short attached clip."""
+    if not media_filename and not media_base64:
+        return {"has_media": False, "media_context_notes": None}
+
+    if dry_run:
+        return {
+            "has_media": True,
+            "media_context_notes": (
+                f"[dry-run clip analysis] Attached '{media_filename or 'clip'}' "
+                f"({media_mime_type or 'media/unknown'}): detected cabin trim/road surface context "
+                "aligned with voice narration."
+            ),
+        }
+
+    if not media_base64:
+        return {
+            "has_media": True,
+            "media_context_notes": f"Clip '{media_filename}' referenced (no inline bytes sent).",
+        }
+
+    from google import genai
+    from google.genai import types
+
+    client = genai.Client(api_key=settings.gemini_api_key)
+    raw_bytes = base64.b64decode(media_base64)
+    part = types.Part.from_bytes(
+        data=raw_bytes,
+        mime_type=media_mime_type or "video/mp4",
+    )
+    response = client.models.generate_content(
+        model=settings.gemini_flash_model,
+        contents=[
+            part,
+            (
+                "Summarize the key visual or acoustic inspection context from this short field clip "
+                "in 1-2 concise technical sentences."
+            ),
+        ],
+    )
+    return {
+        "has_media": True,
+        "media_context_notes": (response.text or "").strip(),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Tool 4: validate_structured_record
+# ---------------------------------------------------------------------------
+def validate_structured_record(
+    record: dict[str, Any],
+    schema: dict[str, Any],
+) -> dict[str, Any]:
+    """Validate a candidate structured record strictly against the active JSON Schema."""
+    issues: list[dict[str, str]] = []
+
+    if jsonschema is not None:
+        validator = jsonschema.Draft202012Validator(schema)
+        for err in sorted(validator.iter_errors(record), key=lambda e: list(e.path)):
+            field_name = ".".join(str(p) for p in err.path) or "record"
+            issues.append(
+                {
+                    "field": field_name,
+                    "message": err.message,
+                    "severity": "error",
+                }
+            )
+    else:  # Lightweight fallback if jsonschema isn't installed
+        for req in schema.get("required", []):
+            if req not in record or record[req] in (None, ""):
+                issues.append(
+                    {
+                        "field": req,
+                        "message": f"'{req}' is a required property",
+                        "severity": "error",
+                    }
+                )
+        props = schema.get("properties", {})
+        for k, v in record.items():
+            if k not in props and schema.get("additionalProperties") is False:
+                issues.append(
+                    {
+                        "field": k,
+                        "message": f"Unexpected property '{k}'",
+                        "severity": "error",
+                    }
+                )
+            elif k in props and "enum" in props[k] and v not in props[k]["enum"]:
+                issues.append(
+                    {
+                        "field": k,
+                        "message": f"Value '{v}' is not one of {props[k]['enum']}",
+                        "severity": "error",
+                    }
+                )
+
+    return {
+        "is_valid": len(issues) == 0,
+        "issues": issues,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Tool 5: request_human_confirmation
+# ---------------------------------------------------------------------------
+def request_human_confirmation(
+    draft_record: dict[str, Any],
+    field_confidence: dict[str, float],
+    validation_issues: list[dict[str, str]],
+) -> dict[str, Any]:
+    """Generate a concise spoken/visual confirmation prompt highlighting low-confidence or invalid fields."""
+    low_conf = [k for k, v in field_confidence.items() if v < 0.75]
+    symptom = str(draft_record.get("symptom_category", "observation")).replace("_", " ")
+    zone = str(draft_record.get("cabin_zone", "unknown zone")).replace("_", " ")
+    speed = draft_record.get("speed_kmph", "?")
+    surface = str(draft_record.get("route_surface", "unknown surface")).replace("_", " ")
+    sev = draft_record.get("severity", "?")
+
+    base = (
+        f"Ready to log: {symptom} at {zone}, ~{speed} km/h on {surface} "
+        f"(severity {sev}/5, unit {draft_record.get('vehicle_id', 'unspecified')})."
+    )
+    if validation_issues:
+        fields = ", ".join(i["field"] for i in validation_issues)
+        prompt = f"{base} Please fix validation issues on: {fields} before confirming."
+    elif low_conf:
+        prompt = f"{base} Please verify inferred fields ({', '.join(low_conf)}) or say a correction."
+    else:
+        prompt = f"{base} Confirm to save, or speak/type a barge-in correction."
+
+    return {
+        "status": "awaiting_human",
+        "confirmation_prompt": prompt,
+        "low_confidence_fields": low_conf,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Tool 6: commit_and_export_record
+# ---------------------------------------------------------------------------
+def commit_and_export_record(
+    session_id: str,
+    schema_id: str,
+    record: dict[str, Any],
+    transcript: str,
+    confirmed_by: str = "field_inspector",
+    mode: str = "dry-run",
+) -> dict[str, Any]:
+    """Persist a human-confirmed, schema-validated record and return export metadata."""
+    confirmed = ConfirmedRecord(
+        record_id=f"REC-{uuid.uuid4().hex[:8].upper()}",
+        session_id=session_id,
+        schema_id=schema_id,
+        mode="dry-run" if mode == "dry-run" else "live",
+        confirmed_by=confirmed_by,
+        confirmed_at=utc_now_iso(),
+        transcript=transcript,
+        data=record,
+    )
+    store.append_record(confirmed)
+    return {
+        "record": confirmed.model_dump(),
+        "export_urls": {
+            "json": f"/api/records/export?format=json&schema_id={schema_id}",
+            "csv": f"/api/records/export?format=csv&schema_id={schema_id}",
+        },
+    }
+
+
+ALL_ADK_TOOLS = [
+    load_domain_schema,
+    transcribe_and_extract_voice,
+    analyze_media_context,
+    validate_structured_record,
+    request_human_confirmation,
+    commit_and_export_record,
+]

@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "schema_id": "vehicle_road_test",
+  "title": "Vehicle Road Test Inspection",
+  "version": "1.0.0",
+  "description": "Clean-room generic schema for logging cabin noise, vibration, harshness, squeak/rattle, and road-test observations from short voice narrations and clips.",
+  "type": "object",
+  "required": [
+    "vehicle_id",
+    "route_surface",
+    "speed_kmph",
+    "symptom_category",
+    "cabin_zone",
+    "severity",
+    "observation_summary"
+  ],
+  "properties": {
+    "vehicle_id": {
+      "type": "string",
+      "title": "Vehicle / Test Unit ID",
+      "description": "Generic test unit identifier (e.g., TEST-UNIT-04, PROTOTYPE-B).",
+      "minLength": 2
+    },
+    "route_surface": {
+      "type": "string",
+      "title": "Road Surface",
+      "description": "Type of road surface where the observation occurred.",
+      "enum": [
+        "smooth_asphalt",
+        "coarse_asphalt",
+        "cobblestone",
+        "speed_breaker",
+        "pothole_patch",
+        "gravel",
+        "highway_expansion_joint",
+        "other"
+      ]
+    },
+    "speed_kmph": {
+      "type": "number",
+      "title": "Speed (km/h)",
+      "description": "Approximate vehicle speed in km/h when observed.",
+      "minimum": 0,
+      "maximum": 260
+    },
+    "symptom_category": {
+      "type": "string",
+      "title": "Symptom Category",
+      "description": "Primary acoustic, vibration, or mechanical observation type.",
+      "enum": [
+        "rattle",
+        "squeak",
+        "buzz",
+        "thump",
+        "wind_noise",
+        "road_boom",
+        "drivetrain_vibration",
+        "brake_squeal",
+        "other"
+      ]
+    },
+    "cabin_zone": {
+      "type": "string",
+      "title": "Cabin / Vehicle Zone",
+      "description": "Where the issue was perceived inside or around the vehicle.",
+      "enum": [
+        "front_left_door",
+        "front_right_door",
+        "rear_left_door",
+        "rear_right_door",
+        "instrument_panel",
+        "center_console",
+        "a_pillar_left",
+        "a_pillar_right",
+        "b_pillar",
+        "headliner_sunroof",
+        "tailgate_boot",
+        "underbody_suspension",
+        "engine_bay",
+        "other"
+      ]
+    },
+    "severity": {
+      "type": "integer",
+      "title": "Severity (1-5)",
+      "description": "1 = barely noticeable, 3 = clearly audible/repeatable, 5 = severe/safety concern.",
+      "minimum": 1,
+      "maximum": 5
+    },
+    "reproducibility": {
+      "type": "string",
+      "title": "Reproducibility",
+      "description": "How consistently the symptom repeats under similar conditions.",
+      "enum": ["always", "intermittent", "single_occurrence"],
+      "default": "intermittent"
+    },
+    "observation_summary": {
+      "type": "string",
+      "title": "Observation Summary",
+      "description": "Concise normalized engineering note extracted from the voice narration.",
+      "minLength": 5
+    },
+    "recommended_check": {
+      "type": "string",
+      "title": "Recommended Follow-up Check",
+      "description": "Optional next inspection step suggested by the driver or visual clip."
+    },
+    "media_context_notes": {
+      "type": "string",
+      "title": "Media Context Notes",
+      "description": "Optional visual/audio context extracted from attached clip."
+    }
+  },
+  "additionalProperties": false
+}

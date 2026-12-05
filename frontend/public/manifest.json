@@ -1,0 +1,10 @@
+{
+  "name": "TrackLog AI",
+  "short_name": "TrackLog AI",
+  "description": "Schema-driven voice-to-record field inspection PWA powered by Google Gemini & ADK.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b1120",
+  "theme_color": "#0f172a",
+  "icons": []
+}
