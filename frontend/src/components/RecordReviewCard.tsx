@@ -141,19 +141,31 @@ export const RecordReviewCard: React.FC<RecordReviewCardProps> = ({
                   <option value="true">Yes (True)</option>
                   <option value="false">No (False)</option>
                 </select>
-              ) : prop.type === "integer" || prop.type === "number" ? (
+              ) : prop.type === "integer" ||
+                prop.type === "number" ||
+                (Array.isArray(prop.type) &&
+                  (prop.type.includes("number") ||
+                    prop.type.includes("integer"))) ? (
                 <input
                   id={`field-${key}`}
                   type="number"
                   min={prop.minimum}
                   max={prop.maximum}
-                  value={val === "" ? "" : Number(val)}
+                  placeholder="Not specified"
+                  value={val === "" || val === null ? "" : Number(val)}
                   onChange={(e) => {
-                    const num =
-                      prop.type === "integer"
-                        ? parseInt(e.target.value, 10)
-                        : parseFloat(e.target.value);
-                    updateField(key, Number.isNaN(num) ? "" : num);
+                    if (e.target.value === "") {
+                      updateField(key, null);
+                      return;
+                    }
+                    const isInt =
+                      prop.type === "integer" ||
+                      (Array.isArray(prop.type) &&
+                        prop.type.includes("integer"));
+                    const num = isInt
+                      ? parseInt(e.target.value, 10)
+                      : parseFloat(e.target.value);
+                    updateField(key, Number.isNaN(num) ? null : num);
                   }}
                 />
               ) : key === "observation_summary" ||

@@ -64,21 +64,23 @@ export default function App() {
   const handleExtract = async (payload: {
     transcript: string;
     referenceContext: string;
-    mediaFilename?: string;
-    mediaMimeType?: string;
-    mediaBase64?: string;
+    mediaFile?: File;
   }) => {
     setBusy(true);
     setError(null);
     try {
-      const draft = await api.extractSession({
-        schema_id: activeSchemaId,
-        transcript: payload.transcript,
-        reference_context: payload.referenceContext || undefined,
-        media_filename: payload.mediaFilename,
-        media_mime_type: payload.mediaMimeType,
-        media_base64: payload.mediaBase64,
-      });
+      const draft = payload.mediaFile
+        ? await api.extractSessionMedia({
+            schema_id: activeSchemaId,
+            file: payload.mediaFile,
+            transcript: payload.transcript || undefined,
+            reference_context: payload.referenceContext || undefined,
+          })
+        : await api.extractSession({
+            schema_id: activeSchemaId,
+            transcript: payload.transcript,
+            reference_context: payload.referenceContext || undefined,
+          });
       setSession(draft);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));

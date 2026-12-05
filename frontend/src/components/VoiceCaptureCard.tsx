@@ -7,9 +7,7 @@ interface VoiceCaptureCardProps {
   onExtract: (payload: {
     transcript: string;
     referenceContext: string;
-    mediaFilename?: string;
-    mediaMimeType?: string;
-    mediaBase64?: string;
+    mediaFile?: File;
   }) => Promise<void>;
 }
 
@@ -102,11 +100,7 @@ export const VoiceCaptureCard: React.FC<VoiceCaptureCardProps> = ({
     setReferenceContext(next[0].context);
   }, [schemaId]);
   const [recording, setRecording] = useState(false);
-  const [mediaFile, setMediaFile] = useState<{
-    name: string;
-    type: string;
-    base64?: string;
-  } | null>(null);
+  const [mediaFile, setMediaFile] = useState<File | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
 
   const toggleVoiceCapture = () => {
@@ -149,33 +143,17 @@ export const VoiceCaptureCard: React.FC<VoiceCaptureCardProps> = ({
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) {
-      setMediaFile(null);
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = typeof reader.result === "string" ? reader.result : "";
-      const base64 = result.includes(",") ? result.split(",")[1] : undefined;
-      setMediaFile({
-        name: file.name,
-        type: file.type || "application/octet-stream",
-        base64: file.size <= 4 * 1024 * 1024 ? base64 : undefined,
-      });
-    };
-    reader.readAsDataURL(file);
+    const file = e.target.files?.[0] ?? null;
+    setMediaFile(file);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!transcript.trim()) return;
+    if (!transcript.trim() && !mediaFile) return;
     await onExtract({
       transcript: transcript.trim(),
       referenceContext: referenceContext.trim(),
-      mediaFilename: mediaFile?.name,
-      mediaMimeType: mediaFile?.type,
-      mediaBase64: mediaFile?.base64,
+      mediaFile: mediaFile ?? undefined,
     });
   };
 
@@ -227,21 +205,20 @@ export const VoiceCaptureCard: React.FC<VoiceCaptureCardProps> = ({
 
         <div className="field">
           <label htmlFor="voice-transcript">
-            10–20s Voice Transcript (Editable)
+            10–20s Voice Transcript (Optional when a video/audio clip is attached)
           </label>
           <textarea
             id="voice-transcript"
             rows={4}
             value={transcript}
             onChange={(e) => setTranscript(e.target.value)}
-            placeholder="Speak or paste a short road-test observation..."
-            required
+            placeholder="Speak, paste a short observation, or leave blank and attach a video/audio clip..."
           />
         </div>
 
         <div className="field">
           <label htmlFor="media-clip">
-            Optional Short Video / Audio Clip (&lt;4 MB inline for Live Gemini)
+            Video / Audio Clip (Multipart upload — supports large phone clips via Gemini Files API)
           </label>
           <div className="btn-row">
             <label
@@ -250,7 +227,7 @@ export const VoiceCaptureCard: React.FC<VoiceCaptureCardProps> = ({
               style={{ marginBottom: 0, cursor: "pointer" }}
             >
               <Paperclip size={15} />
-              {mediaFile ? mediaFile.name : "Attach Clip"}
+              {mediaFile ? `${mediaFile.name} (${(mediaFile.size / (1024 * 1024)).toFixed(1)} MB)` : "Attach Clip"}
             </label>
             <input
               id="media-clip"
@@ -274,7 +251,7 @@ export const VoiceCaptureCard: React.FC<VoiceCaptureCardProps> = ({
         <button
           type="submit"
           className="btn-primary"
-          disabled={loading || !transcript.trim()}
+          disabled={loading || (!transcript.trim() && !mediaFile)}
           style={{ width: "100%" }}
         >
           {loading ? <Upload size={16} /> : <Sparkles size={16} />}

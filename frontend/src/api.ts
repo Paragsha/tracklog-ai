@@ -41,6 +41,35 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  extractSessionMedia: async (payload: {
+    schema_id: string;
+    file: File;
+    transcript?: string;
+    reference_context?: string;
+  }): Promise<DraftSession> => {
+    const form = new FormData();
+    form.append("file", payload.file);
+    form.append("schema_id", payload.schema_id);
+    if (payload.transcript) form.append("transcript", payload.transcript);
+    if (payload.reference_context) {
+      form.append("reference_context", payload.reference_context);
+    }
+    const res = await fetch("/api/sessions/extract-media", {
+      method: "POST",
+      body: form,
+    });
+    if (!res.ok) {
+      let detail = `HTTP ${res.status}`;
+      try {
+        const body = await res.json();
+        detail = body.detail || detail;
+      } catch {
+        // ignore parse error
+      }
+      throw new Error(detail);
+    }
+    return res.json() as Promise<DraftSession>;
+  },
   reviseSession: (
     sessionId: string,
     payload: { correction_text: string; edited_fields?: Record<string, unknown> }

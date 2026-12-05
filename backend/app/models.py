@@ -36,14 +36,18 @@ class ValidationIssue(BaseModel):
 
 class ExtractSessionRequest(BaseModel):
     schema_id: str = "vehicle_road_test"
-    transcript: str = Field(..., min_length=3, description="10-20s voice transcript (English / Hinglish shorthand)")
+    transcript: str = Field(
+        default="",
+        description="10-20s voice transcript (English / Hinglish shorthand); optional when a video/audio clip is attached",
+    )
     reference_context: Optional[str] = Field(
         default=None,
         description="Optional test-run header context (e.g., TEST-UNIT-04, dry tarmac, 28C)",
     )
     media_filename: Optional[str] = Field(default=None, description="Optional attached short video/audio clip filename")
     media_mime_type: Optional[str] = Field(default=None)
-    media_base64: Optional[str] = Field(default=None, description="Optional base64-encoded clip bytes for live multimodal context")
+    media_base64: Optional[str] = Field(default=None, description="Optional base64-encoded clip bytes for small inline clips")
+    media_path: Optional[str] = Field(default=None, description="Internal temp path for large multipart video/audio uploads")
 
 
 class ReviseSessionRequest(BaseModel):

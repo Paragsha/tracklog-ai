@@ -17,7 +17,7 @@ export interface SchemaSummary {
 }
 
 export interface JsonSchemaProperty {
-  type: string;
+  type: string | string[];
   title?: string;
   description?: string;
   enum?: string[];

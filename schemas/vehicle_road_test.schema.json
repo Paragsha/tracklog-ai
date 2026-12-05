@@ -2,13 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "schema_id": "vehicle_road_test",
   "title": "Vehicle Road Test Inspection",
-  "version": "1.0.0",
-  "description": "Clean-room generic schema for logging cabin noise, vibration, harshness, squeak/rattle, and road-test observations from short voice narrations and clips.",
+  "version": "1.1.0",
+  "description": "Clean-room generic schema for logging cabin noise, vibration, harshness, squeak/rattle, seat/latch, and road-test observations from short voice narrations and video/audio clips.",
   "type": "object",
   "required": [
     "vehicle_id",
     "route_surface",
-    "speed_kmph",
     "symptom_category",
     "cabin_zone",
     "severity",
@@ -18,13 +17,13 @@
     "vehicle_id": {
       "type": "string",
       "title": "Vehicle / Test Unit ID",
-      "description": "Generic test unit identifier (e.g., TEST-UNIT-04, PROTOTYPE-B).",
+      "description": "Generic test unit identifier (e.g., TEST-UNIT-04, PROTOTYPE-B, UNIT-A12).",
       "minLength": 2
     },
     "route_surface": {
       "type": "string",
       "title": "Road Surface",
-      "description": "Type of road surface where the observation occurred.",
+      "description": "Type of road surface where the observation occurred (or 'unspecified' if not stated).",
       "enum": [
         "smooth_asphalt",
         "coarse_asphalt",
@@ -33,13 +32,14 @@
         "pothole_patch",
         "gravel",
         "highway_expansion_joint",
+        "unspecified",
         "other"
       ]
     },
     "speed_kmph": {
-      "type": "number",
+      "type": ["number", "null"],
       "title": "Speed (km/h)",
-      "description": "Approximate vehicle speed in km/h when observed.",
+      "description": "Approximate vehicle speed in km/h when observed (null if not mentioned).",
       "minimum": 0,
       "maximum": 260
     },
@@ -68,6 +68,12 @@
         "front_right_door",
         "rear_left_door",
         "rear_right_door",
+        "front_seat_lh",
+        "front_seat_rh",
+        "second_row_seat_lh",
+        "second_row_seat_rh",
+        "third_row_seat",
+        "seat_latch_striker",
         "instrument_panel",
         "center_console",
         "a_pillar_left",
@@ -97,7 +103,7 @@
     "observation_summary": {
       "type": "string",
       "title": "Observation Summary",
-      "description": "Concise normalized engineering note extracted from the voice narration.",
+      "description": "Concise normalized engineering note extracted from the voice narration and/or clip.",
       "minLength": 5
     },
     "recommended_check": {

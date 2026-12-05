@@ -64,35 +64,35 @@ def list_available_schemas() -> list[dict[str, Any]]:
 # ---------------------------------------------------------------------------
 def _dry_run_extract_vehicle_road_test(
     transcript: str,
-    reference_context: str | None = None,
+    reference_context: Optional[str] = None,
 ) -> tuple[dict[str, Any], dict[str, float]]:
     """Deterministic Indian-English / Hinglish shorthand parser for --dry-run mode."""
     combined = f"{reference_context or ''} {transcript}".strip()
     lower = combined.lower()
 
-    # 1. Vehicle / Test Unit ID
+    # 1. Vehicle / Test Unit ID (supports TEST-UNIT-04, PROTOTYPE-B, or alphanumeric codes like F260 / A12)
     unit_match = re.search(
-        r"\b(test[-_\s]?unit[-_\s]?\d+|prototype[-_\s]?[a-z0-9]+|unit[-_\s]?\d+|car[-_\s]?\d+)\b",
+        r"\b(test[-_\s]?unit[-_\s]?\d+|prototype[-_\s]?[a-z0-9]+|unit[-_\s]?[a-z0-9]+|car[-_\s]?\d+|[a-z]\d{2,4})\b",
         combined,
         flags=re.IGNORECASE,
     )
     vehicle_id = (
         re.sub(r"\s+", "-", unit_match.group(1).upper())
         if unit_match
-        else "TEST-UNIT-01"
+        else "UNSPECIFIED"
     )
-    vehicle_conf = 0.96 if unit_match else 0.55
+    vehicle_conf = 0.95 if unit_match else 0.45
 
-    # 2. Speed (km/h) — prioritize explicit speed units before generic Hindi/English prepositions
+    # 2. Speed (km/h) — do NOT fabricate a speed if none was mentioned
     speed_match = re.search(r"(\d{1,3})\s*(?:kmph|km/h|kph|km\s*per\s*hour)\b", lower)
     if not speed_match:
         speed_match = re.search(r"\b(?:at|around|speed|near)\s*(\d{1,3})\b", lower)
     if not speed_match:
         speed_match = re.search(r"\b(\d{2,3})\s*(?:pe|par)\b", lower)
-    speed_kmph = float(speed_match.group(1)) if speed_match else 60.0
-    speed_conf = 0.95 if speed_match else 0.52
+    speed_kmph: Optional[float] = float(speed_match.group(1)) if speed_match else None
+    speed_conf = 0.95 if speed_match else 0.40
 
-    # 3. Road surface
+    # 3. Road surface — default to 'unspecified' rather than guessing coarse_asphalt
     surface_rules = [
         ("cobblestone", ["cobble", "paver", "belgian"]),
         ("speed_breaker", ["speed breaker", "bump", "breaker", "hump"]),
@@ -102,8 +102,8 @@ def _dry_run_extract_vehicle_road_test(
         ("gravel", ["gravel", "loose stone", "mud"]),
         ("smooth_asphalt", ["smooth", "highway", "expressway", "tarmac"]),
     ]
-    route_surface = "coarse_asphalt"
-    surface_conf = 0.60
+    route_surface = "unspecified"
+    surface_conf = 0.40
     for enum_val, keywords in surface_rules:
         if any(k in lower for k in keywords):
             route_surface = enum_val
@@ -121,16 +121,22 @@ def _dry_run_extract_vehicle_road_test(
         ("drivetrain_vibration", ["drivetrain", "gearbox", "clutch", "steering vibration", "judder"]),
         ("brake_squeal", ["brake", "squeal", "braking"]),
     ]
-    symptom_category = "rattle"
-    symptom_conf = 0.58
+    symptom_category = "other"
+    symptom_conf = 0.50
     for enum_val, keywords in symptom_rules:
         if any(k in lower for k in keywords):
             symptom_category = enum_val
             symptom_conf = 0.94
             break
 
-    # 5. Cabin zone
+    # 5. Cabin zone (includes seats and latch/striker zones)
     zone_rules = [
+        ("second_row_seat_lh", ["second row seat lh", "2nd row seat lh", "second row lh", "rear seat lh", "rear left seat"]),
+        ("second_row_seat_rh", ["second row seat rh", "2nd row seat rh", "second row rh", "rear seat rh", "rear right seat"]),
+        ("front_seat_lh", ["front seat lh", "passenger seat", "co-driver seat", "front left seat"]),
+        ("front_seat_rh", ["front seat rh", "driver seat", "front right seat"]),
+        ("third_row_seat", ["third row", "3rd row"]),
+        ("seat_latch_striker", ["latch and striker", "seat latch", "striker", "seatback latch"]),
         ("front_left_door", ["front left door", "fl door", "left front door", "passenger door", "co-driver door"]),
         ("front_right_door", ["front right door", "fr door", "driver door", "right front door"]),
         ("rear_left_door", ["rear left door", "rl door", "back left door"]),
@@ -145,8 +151,8 @@ def _dry_run_extract_vehicle_road_test(
         ("underbody_suspension", ["suspension", "underbody", "strut", "shock", "lower arm"]),
         ("engine_bay", ["engine", "bonnet", "hood"]),
     ]
-    cabin_zone = "instrument_panel"
-    zone_conf = 0.55
+    cabin_zone = "other"
+    zone_conf = 0.45
     for enum_val, keywords in zone_rules:
         if any(k in lower for k in keywords):
             cabin_zone = enum_val
@@ -166,7 +172,7 @@ def _dry_run_extract_vehicle_road_test(
         sev_conf = 0.82
     else:
         severity = 3
-        sev_conf = 0.72
+        sev_conf = 0.65
 
     # 7. Reproducibility
     if any(k in lower for k in ["every time", "always", "har baar", "consistent", "repeatable"]):
@@ -177,14 +183,20 @@ def _dry_run_extract_vehicle_road_test(
         reproducibility = "intermittent"
 
     # 8. Normalized engineering summary
+    speed_part = f" at ~{int(speed_kmph)} km/h" if speed_kmph is not None else ""
+    surface_part = f" on {route_surface.replace('_', ' ')}" if route_surface != "unspecified" else ""
+    latch_hint = " (latch/striker interface)" if "latch" in lower or "striker" in lower else ""
     summary = (
-        f"Observed {symptom_category.replace('_', ' ')} near {cabin_zone.replace('_', ' ')} "
-        f"at ~{int(speed_kmph)} km/h on {route_surface.replace('_', ' ')} "
-        f"(severity {severity}/5, {reproducibility.replace('_', ' ')})."
+        f"Observed {symptom_category.replace('_', ' ')} near {cabin_zone.replace('_', ' ')}{latch_hint}"
+        f"{speed_part}{surface_part} (severity {severity}/5, {reproducibility.replace('_', ' ')})."
     )
 
     # 9. Recommended follow-up check
-    recommended_check = f"Inspect fasteners, trim clips, and weather-stripping around {cabin_zone.replace('_', ' ')}."
+    recommended_check = (
+        "Inspect seatback latch mechanism, striker alignment, and apply felt/grease isolation test."
+        if "latch" in lower or "striker" in lower
+        else f"Inspect fasteners, trim clips, and weather-stripping around {cabin_zone.replace('_', ' ')}."
+    )
 
     record: dict[str, Any] = {
         "vehicle_id": vehicle_id,
@@ -496,54 +508,85 @@ def transcribe_and_extract_voice(
 # Tool 3: analyze_media_context
 # ---------------------------------------------------------------------------
 def analyze_media_context(
-    media_filename: str | None = None,
-    media_mime_type: str | None = None,
-    media_base64: str | None = None,
+    media_filename: Optional[str] = None,
+    media_mime_type: Optional[str] = None,
+    media_base64: Optional[str] = None,
     dry_run: bool = True,
+    media_path: Optional[str] = None,
 ) -> dict[str, Any]:
-    """Extract optional visual/audio keyframe context from a short attached clip."""
-    if not media_filename and not media_base64:
-        return {"has_media": False, "media_context_notes": None}
+    """Extract visual/audio context (and speech transcript if present) from an attached clip.
+
+    Uses the Gemini Files API (`client.files.upload`) in live mode for large clips (`media_path`),
+    and inline `Part.from_bytes` for small base64 payloads.
+    """
+    if not media_filename and not media_base64 and not media_path:
+        return {"has_media": False, "media_context_notes": None, "inferred_transcript": None}
 
     if dry_run:
         return {
             "has_media": True,
             "media_context_notes": (
                 f"[dry-run clip analysis] Attached '{media_filename or 'clip'}' "
-                f"({media_mime_type or 'media/unknown'}): detected cabin trim/road surface context "
-                "aligned with voice narration."
+                f"({media_mime_type or 'media/unknown'}): visual/acoustic context ready. "
+                "Switch to live Gemini mode to transcribe speech and analyze video frames directly."
             ),
-        }
-
-    if not media_base64:
-        return {
-            "has_media": True,
-            "media_context_notes": f"Clip '{media_filename}' referenced (no inline bytes sent).",
+            "inferred_transcript": None,
         }
 
     from google import genai
     from google.genai import types
+    import time as _time
 
     client = genai.Client(api_key=settings.gemini_api_key)
-    raw_bytes = base64.b64decode(media_base64)
-    part = types.Part.from_bytes(
-        data=raw_bytes,
-        mime_type=media_mime_type or "video/mp4",
-    )
-    response = client.models.generate_content(
-        model=settings.gemini_flash_model,
-        contents=[
-            part,
-            (
-                "Summarize the key visual or acoustic inspection context from this short field clip "
-                "in 1-2 concise technical sentences."
+    uploaded_file = None
+    media_part: Any = None
+
+    try:
+        if media_path and Path(media_path).exists():
+            uploaded_file = client.files.upload(file=media_path)
+            while getattr(uploaded_file, "state", None) and str(uploaded_file.state).endswith("PROCESSING"):
+                _time.sleep(1.5)
+                uploaded_file = client.files.get(name=uploaded_file.name)
+            media_part = uploaded_file
+        elif media_base64:
+            raw_bytes = base64.b64decode(media_base64)
+            media_part = types.Part.from_bytes(
+                data=raw_bytes,
+                mime_type=media_mime_type or "video/mp4",
+            )
+        else:
+            return {
+                "has_media": True,
+                "media_context_notes": f"Clip '{media_filename}' referenced (no bytes uploaded).",
+                "inferred_transcript": None,
+            }
+
+        prompt = (
+            "Analyze this field inspection video/audio clip. Return ONLY a JSON object with two keys: "
+            "`inferred_transcript` (verbatim transcription of any spoken narration in English/Hinglish, "
+            "or empty string if none) and `media_context_notes` (1-2 concise technical sentences "
+            "describing key visual/acoustic evidence such as sound localization or component movement)."
+        )
+        response = client.models.generate_content(
+            model=settings.gemini_flash_model,
+            contents=[media_part, prompt],
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                temperature=0.1,
             ),
-        ],
-    )
-    return {
-        "has_media": True,
-        "media_context_notes": (response.text or "").strip(),
-    }
+        )
+        parsed = json.loads(response.text)
+        return {
+            "has_media": True,
+            "media_context_notes": str(parsed.get("media_context_notes", "")).strip(),
+            "inferred_transcript": str(parsed.get("inferred_transcript", "")).strip() or None,
+        }
+    finally:
+        if uploaded_file is not None:
+            try:
+                client.files.delete(name=uploaded_file.name)
+            except Exception:
+                pass
 
 
 # ---------------------------------------------------------------------------

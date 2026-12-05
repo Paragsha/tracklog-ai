@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import argparse
 import os
+import tempfile
+from pathlib import Path
 from typing import Literal, Optional
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, Query, WebSocket
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse
 
@@ -73,12 +75,46 @@ def get_schema_detail(schema_id: str) -> dict:
 
 @app.post("/api/sessions/extract", response_model=DraftSessionResponse)
 def extract_session(payload: ExtractSessionRequest) -> DraftSessionResponse:
+    if not payload.transcript.strip() and not payload.media_filename and not payload.media_base64:
+        raise HTTPException(status_code=422, detail="Provide a voice transcript or attach a video/audio clip.")
     try:
         return run_extraction_pipeline(payload)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Extraction failed: {exc}") from exc
+
+
+@app.post("/api/sessions/extract-media", response_model=DraftSessionResponse)
+async def extract_session_media(
+    file: UploadFile = File(...),
+    schema_id: str = Form(default="vehicle_road_test"),
+    transcript: str = Form(default=""),
+    reference_context: Optional[str] = Form(default=None),
+) -> DraftSessionResponse:
+    """Multipart upload endpoint for large video/audio clips (>4 MB) without base64 bloat."""
+    suffix = Path(file.filename or "clip.mp4").suffix or ".mp4"
+    tmp_path: Optional[Path] = None
+    try:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+            tmp.write(await file.read())
+            tmp_path = Path(tmp.name)
+        req = ExtractSessionRequest(
+            schema_id=schema_id,
+            transcript=transcript,
+            reference_context=reference_context,
+            media_filename=file.filename,
+            media_mime_type=file.content_type or "video/mp4",
+            media_path=str(tmp_path),
+        )
+        return run_extraction_pipeline(req)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Media extraction failed: {exc}") from exc
+    finally:
+        if tmp_path and tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
 
 
 @app.post("/api/sessions/{session_id}/revise", response_model=DraftSessionResponse)

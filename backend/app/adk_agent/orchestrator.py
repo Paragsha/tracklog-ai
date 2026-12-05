@@ -124,11 +124,27 @@ def run_extraction_pipeline(req: ExtractSessionRequest) -> DraftSessionResponse:
         )
     )
 
-    # 2. transcribe_and_extract_voice
+    # 2. analyze_media_context first so video/audio-only uploads can supply narration transcript
+    media_out, media_ms = _timed_step(
+        "analyze_media_context",
+        analyze_media_context,
+        req.media_filename,
+        req.media_mime_type,
+        req.media_base64,
+        dry_run,
+        req.media_path,
+    )
+    effective_transcript = (req.transcript or "").strip()
+    if not effective_transcript and media_out.get("inferred_transcript"):
+        effective_transcript = str(media_out["inferred_transcript"]).strip()
+    if not effective_transcript and media_out.get("has_media"):
+        effective_transcript = f"Uploaded clip '{req.media_filename or 'media'}' for inspection review."
+
+    # 3. transcribe_and_extract_voice
     extraction, ms = _timed_step(
         "transcribe_and_extract_voice",
         transcribe_and_extract_voice,
-        req.transcript,
+        effective_transcript,
         schema,
         req.reference_context,
         dry_run,
@@ -149,15 +165,6 @@ def run_extraction_pipeline(req: ExtractSessionRequest) -> DraftSessionResponse:
         )
     )
 
-    # 3. analyze_media_context
-    media_out, ms = _timed_step(
-        "analyze_media_context",
-        analyze_media_context,
-        req.media_filename,
-        req.media_mime_type,
-        req.media_base64,
-        dry_run,
-    )
     if media_out.get("has_media") and media_out.get("media_context_notes"):
         draft_record["media_context_notes"] = media_out["media_context_notes"]
         field_confidence["media_context_notes"] = 0.88
@@ -165,13 +172,16 @@ def run_extraction_pipeline(req: ExtractSessionRequest) -> DraftSessionResponse:
         ToolTraceStep(
             tool_name="analyze_media_context",
             status="ok",
-            duration_ms=ms,
+            duration_ms=media_ms,
             summary=(
                 "Merged multimodal clip context into draft record."
                 if media_out.get("has_media")
                 else "No clip attached; skipped media analysis."
             ),
-            output_preview={"has_media": media_out.get("has_media", False)},
+            output_preview={
+                "has_media": media_out.get("has_media", False),
+                "transcribed_from_media": bool(media_out.get("inferred_transcript")),
+            },
         )
     )
 

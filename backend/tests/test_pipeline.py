@@ -38,7 +38,6 @@ def test_health_and_schema_listing() -> None:
 
 
 def test_extract_hinglish_revise_confirm_and_export() -> None:
-    # 1. Extract from Hinglish shorthand + attached clip
     resp = client.post(
         "/api/sessions/extract",
         json={
@@ -65,7 +64,6 @@ def test_extract_hinglish_revise_confirm_and_export() -> None:
     assert rec["reproducibility"] == "always"
     assert "media_context_notes" in rec
 
-    # 2. Barge-in correction: change severity to 3 and speed to 70 kmph
     rev = client.post(
         f"/api/sessions/{draft['session_id']}/revise",
         json={"correction_text": "Actually speed 70 kmph tha and severity 3"},
@@ -75,7 +73,6 @@ def test_extract_hinglish_revise_confirm_and_export() -> None:
     assert revised["draft_record"]["speed_kmph"] == 70.0
     assert revised["draft_record"]["severity"] == 3
 
-    # 3. Human confirmation gate
     conf = client.post(
         f"/api/sessions/{draft['session_id']}/confirm",
         json={"record": revised["draft_record"], "confirmed_by": "Prashant"},
@@ -85,7 +82,6 @@ def test_extract_hinglish_revise_confirm_and_export() -> None:
     assert confirmed["record_id"].startswith("REC-")
     assert confirmed["data"]["severity"] == 3
 
-    # 4. CSV & JSON export
     csv_resp = client.get("/api/records/export?format=csv&schema_id=vehicle_road_test")
     assert csv_resp.status_code == 200
     assert "TEST-UNIT-04" in csv_resp.text
@@ -177,12 +173,12 @@ def test_ws_live_audio_stream_and_barge_in() -> None:
                 "fallback_transcript": "Actually speed 80 kmph and severity 2",
             }
         )
-        _ = ws.receive_json()  # input_transcript
+        _ = ws.receive_json()
         revised_msg = ws.receive_json()
         assert revised_msg["type"] == "draft"
         assert revised_msg["payload"]["draft_record"]["speed_kmph"] == 80.0
         assert revised_msg["payload"]["draft_record"]["severity"] == 2
-        _ = ws.receive_json()  # assistant_transcript
+        _ = ws.receive_json()
 
 
 def test_plug_and_play_facility_and_manufacturing_schemas() -> None:
@@ -190,7 +186,6 @@ def test_plug_and_play_facility_and_manufacturing_schemas() -> None:
     ids = {s["schema_id"] for s in schemas}
     assert {"vehicle_road_test", "facility_maintenance", "manufacturing_qa"}.issubset(ids)
 
-    # 1. Facility Maintenance Audit
     fac = client.post(
         "/api/sessions/extract",
         json={
@@ -212,7 +207,6 @@ def test_plug_and_play_facility_and_manufacturing_schemas() -> None:
     )
     assert fac_conf.status_code == 200
 
-    # 2. Manufacturing QA Inspection
     qa = client.post(
         "/api/sessions/extract",
         json={
@@ -238,3 +232,47 @@ def test_plug_and_play_facility_and_manufacturing_schemas() -> None:
     assert qa_csv.status_code == 200
     assert "LINE-02" in qa_csv.text
     assert "paint_run_or_bubble" in qa_csv.text
+
+
+def test_google_adk_agent_and_runner_wiring() -> None:
+    from app.adk_agent.orchestrator import build_adk_runner, build_google_adk_agent
+
+    agent = build_google_adk_agent()
+    assert agent is not None
+    assert agent.name == "tracklog_ai_agent"
+    assert len(agent.tools) == 6
+
+    runner = build_adk_runner()
+    assert runner is not None
+    assert runner.app_name == "tracklog_ai"
+
+
+def test_video_only_upload_and_unspoken_fields_not_fabricated() -> None:
+    # 1. Alphanumeric unit code + second-row seat LH latch/striker without spoken speed/surface
+    resp = client.post(
+        "/api/sessions/extract",
+        json={
+            "schema_id": "vehicle_road_test",
+            "transcript": "Unit A260, second row seat LH latch and striker squeak. Localized from latch and striker.",
+        },
+    )
+    assert resp.status_code == 200
+    draft = resp.json()
+    assert draft["validation_issues"] == []
+    rec = draft["draft_record"]
+    assert rec["vehicle_id"] == "UNIT-A260"
+    assert rec["cabin_zone"] == "second_row_seat_lh"
+    assert rec["symptom_category"] == "squeak"
+    assert rec["route_surface"] == "unspecified"
+    assert rec["speed_kmph"] is None
+
+    # 2. Direct multipart video-only upload (empty transcript)
+    mp = client.post(
+        "/api/sessions/extract-media",
+        data={"schema_id": "vehicle_road_test", "transcript": ""},
+        files={"file": ("demo_clip.mp4", b"fake-mp4-bytes", "video/mp4")},
+    )
+    assert mp.status_code == 200
+    mp_draft = mp.json()
+    assert mp_draft["validation_issues"] == []
+    assert "demo_clip.mp4" in mp_draft["draft_record"]["media_context_notes"]
