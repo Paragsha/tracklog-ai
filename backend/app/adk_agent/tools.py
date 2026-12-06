@@ -497,10 +497,15 @@ def transcribe_and_extract_voice(
         ),
     )
     parsed = json.loads(response.text)
+    raw_conf = parsed.get("field_confidence", {})
+    normalized_conf: dict[str, float] = {}
+    if isinstance(raw_conf, dict):
+        for k, v in raw_conf.items():
+            normalized_conf[str(k)] = _coerce_confidence(v)
     return {
         "mode": "live",
         "draft_record": parsed.get("draft_record", parsed),
-        "field_confidence": parsed.get("field_confidence", {}),
+        "field_confidence": normalized_conf,
     }
 
 
@@ -648,13 +653,30 @@ def validate_structured_record(
 # ---------------------------------------------------------------------------
 # Tool 5: request_human_confirmation
 # ---------------------------------------------------------------------------
+def _coerce_confidence(val: Any) -> float:
+    """Safely coerce model-returned confidence values (float, numeric string, or label) to [0.0, 1.0]."""
+    if isinstance(val, (int, float)):
+        return max(0.0, min(1.0, float(val)))
+    if isinstance(val, str):
+        s = val.strip().lower().rstrip("%")
+        label_map = {"high": 0.92, "medium": 0.72, "med": 0.72, "low": 0.45}
+        if s in label_map:
+            return label_map[s]
+        try:
+            num = float(s)
+            return max(0.0, min(1.0, num / 100.0 if num > 1.0 else num))
+        except ValueError:
+            return 0.65
+    return 0.65
+
+
 def request_human_confirmation(
     draft_record: dict[str, Any],
-    field_confidence: dict[str, float],
+    field_confidence: dict[str, Any],
     validation_issues: list[dict[str, str]],
 ) -> dict[str, Any]:
     """Generate a concise spoken/visual confirmation prompt highlighting low-confidence or invalid fields."""
-    low_conf = [k for k, v in field_confidence.items() if v < 0.75]
+    low_conf = [k for k, v in field_confidence.items() if _coerce_confidence(v) < 0.75]
     if "observation_summary" in draft_record and draft_record["observation_summary"]:
         base = f"Ready to log: {draft_record['observation_summary']}"
     else:

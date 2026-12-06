@@ -6,7 +6,7 @@ services:
     healthCheckPath: /api/health
     envVars:
       - key: TRACKLOG_DRY_RUN
-        value: "true"
+        sync: false
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_FLASH_MODEL

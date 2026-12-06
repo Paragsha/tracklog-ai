@@ -276,3 +276,14 @@ def test_video_only_upload_and_unspoken_fields_not_fabricated() -> None:
     mp_draft = mp.json()
     assert mp_draft["validation_issues"] == []
     assert "demo_clip.mp4" in mp_draft["draft_record"]["media_context_notes"]
+
+
+def test_string_confidence_values_are_coerced() -> None:
+    from app.adk_agent.tools import request_human_confirmation
+
+    out = request_human_confirmation(
+        draft_record={"observation_summary": "Test note"},
+        field_confidence={"vehicle_id": "0.95", "cabin_zone": "low", "speed_kmph": "40%"},
+        validation_issues=[],
+    )
+    assert set(out["low_confidence_fields"]) == {"cabin_zone", "speed_kmph"}
