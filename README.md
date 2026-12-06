@@ -59,7 +59,7 @@ Open `http://localhost:5173`. See [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md) f
    ```env
    GEMINI_API_KEY=your_actual_key_here
    TRACKLOG_DRY_RUN=false
-   GEMINI_FLASH_MODEL=gemini-2.5-flash
+   GEMINI_FLASH_MODEL=gemini-3.5-flash-lite
    GEMINI_LIVE_MODEL=gemini-2.5-flash-native-audio-preview-09-2025
    ```
 2. Run the 1-command live smoke test (Flash extraction + ADK `InMemoryRunner` + Gemini Live WebSocket handshake):

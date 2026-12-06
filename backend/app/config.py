@@ -19,7 +19,7 @@ class Settings(BaseSettings):
 
     tracklog_dry_run: bool = True
     gemini_api_key: str = ""
-    gemini_flash_model: str = "gemini-2.5-flash"
+    gemini_flash_model: str = "gemini-3.5-flash-lite"
     gemini_live_model: str = "gemini-2.5-flash-native-audio-preview-09-2025"
     backend_host: str = "0.0.0.0"
     backend_port: int = 8000
