@@ -11,7 +11,8 @@ from typing import Literal, Optional
 import uvicorn
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.live_session import handle_live_websocket
 from app.adk_agent.orchestrator import (
@@ -179,6 +180,29 @@ def export_records(
 async def live_voice_relay(websocket: WebSocket) -> None:
     """Bidirectional PCM audio streaming + voice barge-in endpoint for Gemini Live API & --dry-run."""
     await handle_live_websocket(websocket)
+
+
+# Serve built React PWA from the same origin in single-container deployments (Render / Cloud Run)
+FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+if FRONTEND_DIST.exists():
+    assets_dir = FRONTEND_DIST / "assets"
+    if assets_dir.exists():
+        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
+    icons_dir = FRONTEND_DIST / "icons"
+    if icons_dir.exists():
+        app.mount("/icons", StaticFiles(directory=str(icons_dir)), name="icons")
+
+    @app.get("/manifest.json")
+    def pwa_manifest() -> FileResponse:
+        return FileResponse(FRONTEND_DIST / "manifest.json")
+
+    @app.get("/sw.js")
+    def pwa_sw() -> FileResponse:
+        return FileResponse(FRONTEND_DIST / "sw.js")
+
+    @app.get("/")
+    def spa_root() -> FileResponse:
+        return FileResponse(FRONTEND_DIST / "index.html")
 
 
 def main() -> None:
